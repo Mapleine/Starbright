@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <ApplicationIcon Condition="Exists('Art/Starbright.ico')">Art/Starbright.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Art/*" />
+    <EmbeddedResource Include="Tags.tsv" />
+    <InternalsVisibleTo Include="Checks" />
+  </ItemGroup>
+</Project>
+
