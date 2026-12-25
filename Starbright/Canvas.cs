@@ -23,12 +23,15 @@ public partial class MainWindow
         return result;
     }
 
+    bool canvasBusy;
     void CanvasEditor(BitmapSource originalImage,string? parent)
     {
         var versions=new List<BitmapSource>{originalImage};
         int index=0;
+        string? result=null;
         void Push(BitmapSource next)
         {
+            if(!next.IsFrozen)next.Freeze();
             versions.RemoveRange(index+1,versions.Count-index-1);
             versions.Add(next);
             index++;
@@ -44,6 +47,8 @@ public partial class MainWindow
                 Act("Redo",()=>{if(index+1<versions.Count){index++;DrawCanvas();}}),
                 Act("Inspect",()=>Viewer(src,"Edited",originalImage,"Original")),
                 Act("Flip",()=>Push(new TransformedBitmap(src,new ScaleTransform(-1,1)))));
+            Row(Act("Frame for avatar or wallpaper",()=>FrameCopy(src,Push,DrawCanvas),true),
+                Act("Monochrome",()=>InkCopy(src,Push,DrawCanvas)));
             var width=Field(w.ToString(),"Width in pixels");width.Width=96;
             var height=Field(h.ToString(),"Height in pixels");height.Width=96;
             Add(Heading("Width and height in pixels"));
@@ -64,17 +69,38 @@ public partial class MainWindow
                 var (x,y)=Size();
                 Push(Imaging.Draw(x,y,g=>g.DrawImage(src,new Rect(0,0,x,y))));
             }));
-            Row(Act("Export PNG",()=>
+            var feedback=Note(result??(index==0?"Edits stay on a copy. Export PNG saves the preview.":"Ready to export as PNG. Inspect to compare with the original."));
+            result=null;
+            feedback.Foreground=(Brush)FindResource("Gold");
+            System.Windows.Automation.AutomationProperties.SetLiveSetting(feedback,System.Windows.Automation.AutomationLiveSetting.Polite);
+            var message=new Grid();
+            message.SetBinding(FrameworkElement.WidthProperty,new System.Windows.Data.Binding("ActualWidth"){Source=PanelScroll});
+            message.Children.Add(feedback);
+            var export=Act("Export PNG",()=>
             {
                 var file=new SaveFileDialog {Filter="PNG|*.png",FileName="Artwork.png"};
-                if(file.ShowDialog(this)==true) File.WriteAllBytes(file.FileName,Imaging.Encode(src));
-            },true),Act("Use as reference",()=>{Attach(src,parent);HideDrawer(this,new());}));
-            Add(Heading("GPU tools"), Note("These switch models and release VRAM afterward. Use on an opaque image before exporting transparency."));
+                if(file.ShowDialog(this)!=true)return;
+                File.WriteAllBytes(file.FileName,Imaging.Encode(src));
+                feedback.Text="Saved  ·  "+Path.GetFileName(file.FileName);
+            },true);
+            var use=Act("Use as reference",()=>{Attach(src,parent);HideDrawer(this,new());});
+            Footer(message,export,use);
+            Add(Heading("GPU tools"), Note("Start with an opaque picture. Enlarge first, then remove the background to keep transparency."));
             if(running!=null || pending.Count!=0 || releasing)
             { Add(Note("Finish the queue and reopen the canvas to use GPU tools."));return; }
             async void Process(bool upscale)
             {
                 if(running!=null || pending.Count!=0 || releasing) return;
+                string action=upscale?"Enlarging 4×":"Removing background";
+                void Progress(string stage)=>Status.Text=feedback.Text=action+"  ·  "+stage;
+                Progress("Preparing image…  ·  Esc to stop");
+                void Busy(bool busy)
+                {
+                    canvasBusy=busy;
+                    DismissPanel.IsEnabled=export.IsEnabled=use.IsEnabled=Scroll.IsEnabled=
+                        HelpButton.IsEnabled=SketchButton.IsEnabled=AllowDrop=!busy;
+                }
+                Busy(true);
                 idle.Stop();
                 using var token=running=new CancellationTokenSource();
                 Go.IsEnabled=Body.IsEnabled=LibraryButton.IsEnabled=QueueButton.IsEnabled=Cog.IsEnabled=HistoryButton.IsEnabled=false;
@@ -82,27 +108,63 @@ public partial class MainWindow
                 BitmapSource? next=null;
                 try
                 {
-                    var bytes=Imaging.Encode(src);
-                    var data=await Task.Run(()=>engine.Asset(bytes,upscale,u=>Dispatcher.Invoke(()=>Status.Text=u.Stage),token.Token));
-                    next=Imaging.Load(new MemoryStream(data));
-                    if(!upscale) next=Alpha(src,next);
-                    Status.Text="Canvas ready";
+                    var bytes=await Task.Run(()=>Imaging.Encode(src));
+                    void Report(Update u)
+                    {
+                        string stage=u.Stage switch
+                        {
+                            "Upscaling 4×" or "Removing background"=>"Processing image…",
+                            "Painting"=>$"Pass {u.Step}",
+                            _=>u.Stage
+                        };
+                        Dispatcher.Invoke(()=>Progress(stage+"  ·  Esc to stop"));
+                    }
+                    var data=await Task.Run(()=>engine.Asset(bytes,upscale,Report,token.Token));
+                    Progress("Preparing preview…");
+                    var processed=await Task.Run(()=>{
+                        var decoded=Imaging.Load(new MemoryStream(data));
+                        return upscale?decoded:Alpha(src,decoded);
+                    });
+                    token.Token.ThrowIfCancellationRequested();
+                    next=processed;
+                    Status.Text=result=(upscale?$"Enlarged to {next.PixelWidth} × {next.PixelHeight}":"Background removed")+"  ·  Ready to export as PNG";
                 }
-                catch(OperationCanceledException){Status.Text="Canvas operation stopped";}
-                catch(Exception e){if(!closing)Alert(e.Message);Status.Text="Canvas operation failed";}
+                catch(OperationCanceledException){Status.Text=feedback.Text=action+" stopped. Preview unchanged.";}
+                catch(Exception e){Status.Text=feedback.Text=action+" failed. Preview unchanged. "+e.Message;}
                 finally
                 {
+                    Busy(false);
                     running=null;
                     Go.IsEnabled=Body.IsEnabled=LibraryButton.IsEnabled=QueueButton.IsEnabled=Cog.IsEnabled=HistoryButton.IsEnabled=true;
                     QueueState();
                     if(!closing && next!=null) Push(next);
+                    if(releaseAtBoundary){ releaseAtBoundary=false;ReleaseVram(); }
+                    else ArmIdle();
                 }
             }
-            if(File.Exists(InventoryPaths().Last()) && w<=2048 && h<=2048 && (long)w*h<=1562500)
-                Row(Act("Anime 4×   ·   Real-ESRGAN",()=>Process(true)));
-            if(File.Exists(InventoryPaths().ElementAt(7))) Row(Act("Remove background   ·   BiRefNet",()=>Process(false)));
+            bool fits=w<=2048 && h<=2048 && (long)w*h<=1562500;
+            var enlarge=Act("Enlarge 4×",()=>Process(true));
+            var cutout=Act("Remove background",()=>Process(false));
+            bool installed=File.Exists(ModelCatalog.Resolve("upscale_models/"+Engine.Upscaler));
+            enlarge.IsEnabled=installed && fits;
+            cutout.IsEnabled=File.Exists(ModelCatalog.Resolve("background_removal/birefnet.safetensors"));
+            void Tool(Button button,string description)
+            {
+                var row=new DockPanel();
+                button.Width=162;
+                row.Children.Add(button);
+                var hint=Note(description);
+                hint.VerticalAlignment=VerticalAlignment.Center;
+                row.Children.Add(hint);
+                Add(row);
+            }
+            Tool(enlarge,!installed?"Real-ESRGAN is missing. Check Settings → Shared models.":
+                !fits?"Resize to at most 2,048 pixels per side and 1,562,500 pixels total to enlarge.":
+                $"Real-ESRGAN sharpens illustrated lines and enlarges this copy to {w*4} × {h*4}.");
+            Tool(cutout,cutout.IsEnabled?"BiRefNet isolates the subject and makes the background transparent. Inspect the edges before exporting.":
+                "BiRefNet is missing. Check Settings → Shared models.");
+
         }
         DrawCanvas();
     }
 }
-

@@ -5,6 +5,7 @@ namespace Starbright;
 
 class Sky : FrameworkElement
 {
+    internal static Point[] Nodes(double h)=>[new(18,h*.28),new(52,h*.19),new(41,h*.115),new(89,h*.082),new(100,h*.143),new(52,h*.19)];
     static readonly Geometry Star = Geometry.Parse("M0,-1 Q.09,-.1 .8,0 Q.09,.1 0,1 Q-.09,.1 -.8,0 Q-.09,-.1 0,-1Z");
     static readonly Brush Halo = new RadialGradientBrush(Color.FromArgb(104, 104, 192, 255), Color.FromArgb(0, 80, 143, 250));
     internal static void Spark(DrawingContext g, double x, double y, double r, Brush brush)
@@ -35,13 +36,90 @@ class Sky : FrameworkElement
             foreach (bool flip in new[] { true, false })
             {
                 if (flip) g.PushTransform(new MatrixTransform(-1, 0, 0, -1, w, h));
-                Point[] stars = [new(18, h * .28), new(52, h * .19), new(41, h * .115), new(89, h * .082), new(100, h * .143), new(52, h * .19)];
+                var stars=Nodes(h);
                 var line = new Pen(new SolidColorBrush(Color.FromArgb(80, 147, 188, 241)), .8);
                 for (int i = 1; i < stars.Length; i++) g.DrawLine(line, stars[i - 1], stars[i]);
                 for (int i = 0; i < stars.Length - 1; i++) Spark(g, stars[i].X, stars[i].Y, i == 1 ? 8 : 3.7, i == 1 ? Brushes.Wheat : Brushes.LightBlue);
                 if (flip) g.Pop();
             }
         }
+        g.Pop();
+    }
+}
+// Static glow keeps the compositor idle between workspace changes.
+sealed class Stardust : FrameworkElement
+{
+    public bool Far {get;set;}
+    public void Illuminate(bool enabled)
+    {
+        Visibility=enabled?Visibility.Visible:Visibility.Collapsed;
+        Opacity=Far?.65:.8;
+    }
+    protected override void OnRender(DrawingContext g)
+    {
+        double w=ActualWidth,h=ActualHeight;
+        var random=new Random(Far?91:812);
+        var violet=new RadialGradientBrush(Color.FromArgb(205,218,167,255),Color.FromArgb(0,125,62,255));
+        var ice=new RadialGradientBrush(Color.FromArgb(210,149,246,255),Color.FromArgb(0,64,146,255));
+        foreach(bool right in new[]{false,true})
+        {
+            for(int i=0;i<62;i++)
+            {
+                double t=random.NextDouble();
+                double radius=1+random.NextDouble()*2;
+                double x=14+Math.Pow(Math.Sin(t*6.28+(Far?.7:0)),2)*46+random.NextDouble()*55;
+                var p=new Point(right?w-x:x,(right?1-t:t)*h);
+                var halo=i%3==0?ice:violet;
+                if(i%11==0 && !Far)
+                {
+                    g.DrawEllipse(halo,null,p,21,21);
+                    Sky.Spark(g,p.X,p.Y,5+radius,Brushes.LavenderBlush);
+                    Sky.Spark(g,p.X+6,p.Y+5,2.7,Brushes.White);
+                }
+                else
+                {
+                    g.DrawEllipse(halo,null,p,radius*3,radius*3);
+                    g.DrawEllipse(i%3==0?Brushes.LightCyan:Brushes.Lavender,null,p,radius*.45,radius*.45);
+                }
+            }
+        }
+    }
+}
+sealed class Starlight : FrameworkElement
+{
+    public bool Mirrored {get;set;}
+    public void Illuminate(bool enabled)
+    {
+        Visibility=enabled?Visibility.Visible:Visibility.Collapsed;
+        Opacity=.84;
+    }
+    protected override void OnRender(DrawingContext g)
+    {
+        if(ActualHeight<=220)return;
+        g.PushClip(new RectangleGeometry(new Rect(RenderSize)));
+        if(Mirrored)g.PushTransform(new MatrixTransform(-1,0,0,-1,ActualWidth,ActualHeight));
+        var nodes=Sky.Nodes(ActualHeight);
+        var nebula=new RadialGradientBrush(Color.FromArgb(144,159,99,246),Color.FromArgb(0,93,53,238));
+        g.DrawEllipse(nebula,null,nodes[1],166,180);
+        g.DrawEllipse(nebula,null,new Point(ActualWidth-24,ActualHeight*.47),106,205);
+        var gold=new RadialGradientBrush(Color.FromArgb(180,255,203,123),Color.FromArgb(0,255,153,85));
+        var blue=new RadialGradientBrush(Color.FromArgb(170,133,216,255),Color.FromArgb(0,74,127,255));
+        for(int i=1;i<nodes.Length;i++)
+        {
+            var a=nodes[i-1];var b=nodes[i];
+            foreach(int width in new[]{7,4,1})
+                g.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb((byte)(128/width/width),158,207,255)),width),a,b);
+            bool sun=i==2;
+            double size=sun?42:22;
+            g.DrawEllipse(sun?gold:blue,null,a,size,size);
+            Sky.Spark(g,a.X,a.Y,sun?13:6,sun?Brushes.LemonChiffon:Brushes.Azure);
+            if(sun)
+            {
+                Sky.Spark(g,a.X+11,a.Y-8,4,Brushes.White);
+                Sky.Spark(g,a.X-9,a.Y+5,2.5,Brushes.Wheat);
+            }
+        }
+        if(Mirrored)g.Pop();
         g.Pop();
     }
 }
@@ -68,4 +146,3 @@ class FrameArt : FrameworkElement
         }
     }
 }
-

@@ -8,7 +8,8 @@ static class CommandLine
 {
     internal record Request(string Prompt, Edition Model = Edition.Turbo, int Width = 1024, int Height = 1024,
         long? Seed = null, int? Steps = null, string Negative = Recipe.Avoid, int Count = 1, Mode Mode = Mode.Text,
-        string? Input = null, double Strength = .55, double Lora = 1, double? Guidance = null, bool Alternate = false);
+        string? Input = null, double Strength = .55, double Lora = 1, double? Guidance = null, bool Alternate = false,
+        string? PoseInput = null, GuideOptions? Guide = null);
     static readonly JsonSerializerOptions Options = new()
     {
         Converters = { new JsonStringEnumConverter() },
@@ -16,14 +17,15 @@ static class CommandLine
     };
     static async Task<object> Execute(string action,string path,string gallery,bool available)
     {
+        if (action=="catalog")return new {version=ModelCatalog.Version,profiles=ModelCatalog.All};
         if (action=="inventory") return MainWindow.InventoryPaths().Select(file=>new {file, installed=File.Exists(file)});
         if (action=="inspect")
         {
-            var p=JsonSerializer.Deserialize<Print>(File.ReadAllText(Path.ChangeExtension(path,"json")))!;
+            var p=PrintStore.Read(path);
             p.Recipe.Validate();
             return p;
         }
-        if(action!="render") throw new ArgumentException("Expected inventory, inspect or render.");
+        if(action!="render") throw new ArgumentException("Expected inventory, catalog, inspect or render.");
         if(!available) throw new InvalidOperationException("Starbright is already open. Close it before using CLI generation.");
         var requests=JsonSerializer.Deserialize<Request[]>(File.ReadAllText(path),Options)!;
         if(requests.Length is <1 or >128) throw new ArgumentException("Supply 1–128 requests.");
@@ -32,17 +34,20 @@ static class CommandLine
         foreach(var q in requests)
         {
             var r=new Recipe(q.Model,q.Prompt,q.Negative,q.Width,q.Height,q.Seed??Random.Shared.NextInt64(1,10000000000),
-                q.Steps??Recipe.DefaultSteps(q.Model),q.Mode,q.Strength,q.Lora,q.Guidance,q.Alternate);
+                q.Steps??Recipe.DefaultSteps(q.Model),q.Mode,q.Strength,q.Lora,q.Guidance,q.Alternate,q.Guide);
             r.Validate();
+            ModelCatalog.Check(r);
             if(q.Mode==Mode.Inpaint) throw new ArgumentException("Use the interactive mask editor for inpainting.");
             string? id=null,parent=null;
             if(q.Input!=null)
             {
                 var full=Path.GetFullPath(q.Input);
                 id=store.Put(Imaging.Encode(Imaging.Read(full)));
-                if(string.Equals(Path.GetDirectoryName(full),gallery,StringComparison.OrdinalIgnoreCase)) parent=Path.GetFileName(full);
+                var relative=Path.GetRelativePath(gallery,full);
+                if(!Path.IsPathRooted(relative) && !relative.StartsWith(".."))parent=relative;
             }
-            var j=new Job(r,q.Count,q.Seed==null,id,Parent:parent);
+            string? pose=q.PoseInput==null?null:store.Put(Imaging.Encode(Imaging.Read(Path.GetFullPath(q.PoseInput))));
+            var j=new Job(r,q.Count,q.Seed==null,id,Parent:parent,PoseSource:pose);
             j.Validate();
             jobs.Add(j);
         }
@@ -51,7 +56,8 @@ static class CommandLine
         foreach(var job in jobs)
         {
             var (image,mask)=store.Prepare(job);
-            await Task.Run(()=>engine.Run(job.Recipe,job.Count,image,mask,_=>{},output.Add,default,settings:job));
+            var pose=store.PreparePose(job);
+            await Task.Run(()=>engine.Run(job.Recipe,job.Count,image,mask,_=>{},output.Add,default,settings:job,pose:pose));
         }
         return new {gallery,images=output};
     }
@@ -71,4 +77,3 @@ static class CommandLine
         catch(Exception) { return 2; }
     }
 }
-

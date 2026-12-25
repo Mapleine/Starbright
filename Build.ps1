@@ -17,7 +17,7 @@ try {
     if ($LASTEXITCODE) { throw "Publish failed" }
     Copy-Item -LiteralPath README.md,LICENSE,NOTICE.txt -Destination release/Starbright
     # Only application files, even after someone has created a Gallery.
-    $files=Get-ChildItem -LiteralPath release/Starbright -File | Where-Object Name -In 'Starbright.dll','Starbright.exe','Starbright.deps.json','Starbright.runtimeconfig.json','README.md','LICENSE','NOTICE.txt'
-    if($files.Count -ne 7){throw "Missing release files"}
+    $files=Get-ChildItem -LiteralPath release/Starbright -File | Where-Object Name -In 'Starbright.dll','Starbright.exe','Starbright.deps.json','Starbright.runtimeconfig.json','QuickStart.html','README.md','LICENSE','NOTICE.txt'
+    if($files.Count -ne 8){throw "Missing release files"}
     Compress-Archive -LiteralPath $files.FullName -DestinationPath release/Starbright-Windows.zip -Force
 } finally { Pop-Location }

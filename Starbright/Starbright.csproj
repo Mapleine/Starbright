@@ -4,9 +4,9 @@
     <ApplicationIcon Condition="Exists('Art/Starbright.ico')">Art/Starbright.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="../docs/QuickStart.html" Link="QuickStart.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Art/*" />
     <EmbeddedResource Include="Tags.tsv" />
     <InternalsVisibleTo Include="Checks" />
   </ItemGroup>
 </Project>
-

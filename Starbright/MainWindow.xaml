@@ -21,8 +21,10 @@
       <TextBlock x:Name="Atelier" Text="Moonleaf Atelier" FontFamily="Georgia" FontStyle="Italic" FontSize="14" Foreground="#ACC7EB" VerticalAlignment="Center" Margin="0,4,0,0"/>
      </StackPanel>
      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,0" WindowChrome.IsHitTestVisibleInChrome="True">
+      <Button x:Name="HelpButton" Style="{StaticResource Quiet}" Content="Guide" Click="ShowGuide" ToolTip="What’s new and step-by-step help   ·   F1"/>
+      <Button x:Name="SketchButton" Style="{StaticResource Quiet}" Foreground="{StaticResource Gold}" Click="ShowSketchbook" Content="Sketchbook" ToolTip="Draft a sheet and refine your picks"/>
       <Button x:Name="LibraryButton" Style="{StaticResource Quiet}" Click="ShowLibrary" Content="Library" ToolTip="Styles, characters and prompt tags"/>
-      <Button x:Name="QueueButton" Click="ShowQueue" Content="Queue" Style="{StaticResource Quiet}"/>
+      <Button x:Name="QueueButton" ToolTip="Review waiting pictures, pause work or free your graphics card." Click="ShowQueue" Content="Queue" Style="{StaticResource Quiet}"/>
       <Button Style="{StaticResource Caption}" FontSize="16" Click="OpenFolder" Content="&#xE8B7;" ToolTip="Open gallery folder"/>
       <Button x:Name="Cog" Content="&#xE713;" Click="ShowSettings" Style="{StaticResource Caption}" FontSize="16" ToolTip="Settings and GPU memory"/>
       <Button x:Name="HistoryButton" Click="ToggleHistory" Margin="8,0,15,0"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE81C;" Style="{StaticResource Glyph}"/><TextBlock Text="History"/></StackPanel></Button>
@@ -39,13 +41,23 @@
      <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#152749"/><GradientStop Color="#101E39" Offset=".75"/><GradientStop Color="#132545" Offset="1"/></LinearGradientBrush></Border.Background>
      <DockPanel LastChildFill="True">
       <StackPanel DockPanel.Dock="Bottom" Margin="23,10,23,15">
+       <Border x:Name="Activity" Visibility="Collapsed" Background="#192E52" BorderBrush="#49649C" BorderThickness="1" CornerRadius="8" Margin="0,0,0,6">
+        <Grid><local:Twinkles Width="80" HorizontalAlignment="Right" x:Name="Twinkle" IsHitTestVisible="False"/>
+         <StackPanel Margin="13,8,13,9"><TextBlock x:Name="ActiveModel" Foreground="{StaticResource Gold}" FontWeight="SemiBold"/><TextBlock x:Name="ActiveStep" TextWrapping="Wrap" FontSize="12" Margin="0,3,0,0"/></StackPanel>
+        </Grid>
+       </Border>
+       <DockPanel Margin="0,0,0,5">
+        <Button x:Name="ClearWaiting" DockPanel.Dock="Right" Content="Clear queue" Padding="9,5" Click="ClearWaitingClick" ToolTip="Remove waiting jobs only. Keep the active batch and all saved pictures." ToolTipService.ShowOnDisabled="True" IsEnabled="False"/>
+        <Button x:Name="FinishOne" Margin="0,0,7,0" Padding="5" Foreground="{StaticResource Gold}" IsEnabled="False" Content="Pause after picture" ToolTip="Available while painting. Finish one picture and free the graphics card." ToolTipService.ShowOnDisabled="True" Click="FinishOneClick"/>
+       </DockPanel>
+       <Button x:Name="QueueNotice" Visibility="Collapsed" Click="QueueNoticeClick" Foreground="{StaticResource Gold}" Padding="6,4,6,4"/>
        <Grid Height="29">
         <TextBlock x:Name="Status" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" Margin="0,0,55,0" Text="Ready" FontSize="12" VerticalAlignment="Center"/>
         <TextBlock x:Name="Clock" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12"/>
        </Grid>
        <Grid Height="3" Margin="0,0,0,9"><Border CornerRadius="2" Background="#2D4266"/><Border x:Name="Progress" CornerRadius="2" Background="#7DDCFF" RenderTransformOrigin="0,0"><Border.RenderTransform><ScaleTransform x:Name="Amount" ScaleX="0"/></Border.RenderTransform></Border></Grid>
        <DockPanel>
-       <Button DockPanel.Dock="Right" x:Name="Stop" Visibility="Collapsed" Margin="7,0,0,0" Click="Cancel" Content="■  Stop" ToolTip="Stop the current job and pause (Esc)"/>
+       <Button DockPanel.Dock="Right" x:Name="Stop" Visibility="Collapsed" Margin="7,0,0,0" Click="Cancel" Content="■  Stop queue" Foreground="{StaticResource Gold}" BorderBrush="#C18A6A" Padding="7,7,7,7" ToolTip="Stop this batch and pause waiting jobs (Esc). Keep the engine available."/>
        <Button x:Name="Go" Click="Generate" Background="{StaticResource Blue}" BorderBrush="#78B7FF" Height="49" ToolTip="Ctrl + Enter to generate">
         <StackPanel Orientation="Horizontal"><TextBlock x:Name="Spark" Text="✦" Foreground="#FFF0BA" FontSize="21" Margin="0,-2,9,0"/><TextBlock x:Name="ActionText" Text="Generate artwork" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/></StackPanel>
        </Button>
@@ -53,26 +65,28 @@
       </StackPanel>
       <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0" x:Name="Scroll">
        <StackPanel Margin="23,2,23,4" x:Name="Form">
-        <Grid>
-         <TextBlock Text="Model" Style="{StaticResource Heading}"/>
-         <Button x:Name="Tune" HorizontalAlignment="Right" Style="{StaticResource Quiet}" Padding="4,1" FontSize="12" Margin="0,7,0,0" Click="ShowTuning" Content="Sampler &amp; LoRA  ›"/>
-        </Grid>
+        <DockPanel x:Name="Welcome" Background="#1A3256" Margin="0,7,0,0">
+         <Button DockPanel.Dock="Right" Content="×" Style="{StaticResource Quiet}" Click="DismissIntro" AutomationProperties.Name="Dismiss introduction" ToolTip="Hide this invitation. Guide stays in the top bar."/>
+         <Button Style="{StaticResource Quiet}" Content="✦  What’s new   ·   Take a tour" Foreground="{StaticResource Gold}" Click="ShowGuide"/>
+        </DockPanel>
+        <TextBlock Text="Painting mode" Style="{StaticResource Heading}"/>
         <ComboBox x:Name="Models" SelectionChanged="ModelChanged" AutomationProperties.Name="Model"/>
         <DockPanel LastChildFill="True" Margin="0,6,0,0">
          <Button Style="{StaticResource Quiet}" Click="ClearPrompt" Padding="4,2" DockPanel.Dock="Right" Content="Clear" FontSize="12" Margin="0,5,0,0"/>
          <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="ShowTags" Content="Tags  +" FontSize="12" Margin="0,5,6,0" Padding="4,2"/>
+         <Button x:Name="PromptsButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="OpenPrompts" Content="Saved &amp; recent" Foreground="{StaticResource Gold}" FontSize="12" Padding="4,2" Margin="0,5,6,0"/>
          <TextBlock Text="Prompt" Style="{StaticResource Heading}" Margin="0,8,0,7"/>
         </DockPanel>
+        <WrapPanel x:Name="Pins"/>
         <Grid>
-         <TextBox x:Name="Prompt" TextWrapping="Wrap" AcceptsReturn="True" Height="144" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" FontSize="14" AutomationProperties.Name="Prompt" MaxLength="6000" TextChanged="PromptChanged"/>
+         <TextBox x:Name="Prompt" ToolTip="Describe who you see, what they’re doing and where they are. Add a medium or mood if you like." PreviewMouseWheel="WeightSelection" TextWrapping="Wrap" AcceptsReturn="True" Height="144" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" FontSize="14" AutomationProperties.Name="Prompt" MaxLength="6000" TextChanged="PromptChanged"/>
          <TextBlock x:Name="Hint" Text="Describe the picture you imagine…" Margin="12,8" Foreground="#7D97BD" IsHitTestVisible="False"/>
         </Grid>
-        <Grid>
-         <TextBlock Text="Negative prompt" Style="{StaticResource Heading}"/>
-         <TextBlock x:Name="CfgNote" Text="Standard &amp; 3.8B only" FontSize="12" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" Margin="0,13,0,7"/>
-        </Grid>
-        <TextBox x:Name="Negative" Height="72" FontSize="13" VerticalContentAlignment="Top" TextWrapping="Wrap" AcceptsReturn="True" Foreground="#C0D1EF" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Negative prompt" MaxLength="6000" ToolTip="What to avoid. Turbo ignores negatives at its recommended guidance setting."/>
-        <TextBlock Text="Reference image" Style="{StaticResource Heading}"/>
+        <StackPanel x:Name="Hints" Visibility="Collapsed" Margin="0,4,0,0"/>
+        <DockPanel>
+         <Button x:Name="WardrobeButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Foreground="{StaticResource Gold}" Margin="0,6,0,0" Padding="4,3" Click="ShowWardrobe" Content="Wardrobe  ›" ToolTip="Save a character and try new clothing, expressions or scenes."/>
+         <TextBlock Text="Reference image" Style="{StaticResource Heading}"/>
+        </DockPanel>
         <Button AllowDrop="True" x:Name="AddRef" Background="#11203B" Padding="0" Height="54" Click="Browse">
          <StackPanel Orientation="Horizontal">
           <TextBlock Text="&#xEB9F;" Style="{StaticResource Glyph}" Foreground="#86C4FF" FontSize="20" Margin="0,0,10,0"/>
@@ -83,28 +97,37 @@
          <DockPanel>
           <Button Click="Browse" Padding="1" Margin="0,0,8,0" ToolTip="Replace reference"><Image x:Name="Mini" Width="42" Height="38" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Button>
           <Button Content="&#xE8BB;" Style="{StaticResource Caption}" DockPanel.Dock="Right" Margin="5,0,0,0" Click="RemoveRef" ToolTip="Remove reference"/>
-          <ComboBox x:Name="Modes" SelectionChanged="ModeChanged" AutomationProperties.Name="Reference mode">
+          <ComboBox x:Name="Modes" ToolTip="Choose whether to repaint this picture, change one part, borrow a character or follow a pose." SelectionChanged="ModeChanged" AutomationProperties.Name="Reference mode">
            <ComboBoxItem Content="Image to image"/><ComboBoxItem Content="Inpaint"/><ComboBoxItem x:Name="Role" Content="Character reference"/>
            <ComboBoxItem x:Name="Pose" Content="Pose reference · beta"/>
            <ComboBoxItem x:Name="Extend" Content="Outpaint · beta"/>
           </ComboBox>
          </DockPanel>
+         <Button x:Name="GuideButton" Margin="0,6,0,0" Click="GuidePanel" Visibility="Collapsed"/>
          <TextBlock x:Name="RefHint" TextWrapping="Wrap" FontSize="12" Margin="0,5,0,0" Foreground="{StaticResource Muted}" Visibility="Collapsed"/>
          <DockPanel x:Name="StrengthPanel" Margin="0,8,0,0">
           <TextBlock Text="Change strength" FontSize="12" Foreground="{StaticResource Muted}"/>
           <TextBlock DockPanel.Dock="Right" Width="36" TextAlignment="Right" Text="{Binding ElementName=Strength,Path=Value,StringFormat={}{0:0}%}" FontSize="12"/>
-          <Slider x:Name="Strength" Minimum="10" Maximum="100" Value="55" TickFrequency="1" IsSnapToTickEnabled="True" Margin="8,0,0,0" AutomationProperties.Name="Change strength"/>
+          <Slider x:Name="Strength" ToolTip="Lower keeps more of the original. Higher gives the picture more freedom to change." Minimum="10" Maximum="100" Value="55" TickFrequency="1" IsSnapToTickEnabled="True" Margin="8,0,0,0" AutomationProperties.Name="Change strength"/>
          </DockPanel>
          <Button x:Name="PaintButton" Margin="0,6,0,0" Click="EditMask" Content="Paint mask…" Visibility="Collapsed"/>
         </StackPanel>
         <Grid>
-         <Grid.ColumnDefinitions><ColumnDefinition Width="1.9*"/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-         <StackPanel><TextBlock Text="Resolution" Style="{StaticResource Heading}"/><ComboBox x:Name="Sizes" SelectionChanged="SizeChangedByUser" AutomationProperties.Name="Resolution"/></StackPanel>
-         <StackPanel Grid.Column="1" Margin="11,0,0,0"><TextBlock Text="Steps" Style="{StaticResource Heading}"/><TextBox x:Name="Steps" Height="38" MaxLength="2" ToolTip="Sampling steps, 1 to 80" AutomationProperties.Name="Steps"/></StackPanel>
-         <StackPanel Grid.Column="2" Margin="11,0,0,0"><TextBlock Text="Batch" Style="{StaticResource Heading}"/><ComboBox x:Name="Batch" AutomationProperties.Name="Batch" ToolTip="Images per run. Each uses the next seed."/></StackPanel>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition/></Grid.ColumnDefinitions>
+         <StackPanel><TextBlock Text="Canvas size" Style="{StaticResource Heading}"/><ComboBox x:Name="Sizes" ToolTip="Choose a tall canvas for a portrait or a wide one for scenery." SelectionChanged="SizeChangedByUser" AutomationProperties.Name="Resolution"/></StackPanel>
+         <StackPanel Grid.Column="1" Margin="11,0,0,0"><TextBlock Text="Pictures" Style="{StaticResource Heading}"/><ComboBox x:Name="Batch" AutomationProperties.Name="Batch" ToolTip="How many versions to paint. Try one first, or use Sketchbook to compare several drafts."/></StackPanel>
         </Grid>
+        <TextBlock x:Name="SizeHint" Visibility="Collapsed" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,4,0,2"/>
         <Grid>
-         <TextBlock Text="Seed" Style="{StaticResource Heading}"/>
+         <TextBlock Text="Negative prompt" Style="{StaticResource Heading}"/>
+         <TextBlock x:Name="CfgNote" Text="Unused in Quick sketch" FontSize="12" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" Margin="0,13,0,7"/>
+        </Grid>
+        <TextBox x:Name="Negative" Height="72" FontSize="13" VerticalContentAlignment="Top" TextWrapping="Wrap" AcceptsReturn="True" Foreground="#C0D1EF" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Negative prompt" MaxLength="6000" ToolTip="What to avoid. Turbo ignores negatives at its recommended guidance setting."/>
+
+         <TextBlock Text="Painting steps" Style="{StaticResource Heading}"/>
+         <TextBox x:Name="Steps" Height="38" MaxLength="2" ToolTip="Each step works on the picture a little longer. Try 6 for a quick sketch or 30 for a finish. Range 1–80." AutomationProperties.Name="Steps"/>
+        <Grid>
+         <TextBlock Text="Starting number (seed)" Style="{StaticResource Heading}"/>
          <Button Style="{StaticResource Quiet}" Click="LockSeed" Content="Lock preview seed" HorizontalAlignment="Right" FontSize="12" Padding="4,1" Margin="0,7,0,0"/>
         </Grid>
         <DockPanel>
@@ -114,6 +137,9 @@
           <TextBlock x:Name="SeedHint" Text="Random each run" Margin="12,0" VerticalAlignment="Center" Foreground="#94AED5" IsHitTestVisible="False"/>
          </Grid>
         </DockPanel>
+
+         <Button x:Name="Tune" Click="ShowTuning" Content="Model settings and comparisons…" Margin="0,12,0,3"/>
+
        </StackPanel>
       </ScrollViewer>
      </DockPanel>
@@ -122,17 +148,36 @@
      <Grid.Background><RadialGradientBrush RadiusX=".78" RadiusY=".78"><GradientStop Color="#274E93"/><GradientStop Offset=".6" Color="#132B56"/><GradientStop Offset="1" Color="#080F24"/></RadialGradientBrush></Grid.Background>
 
      <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="67"/></Grid.RowDefinitions>
-     <local:Sky IsHitTestVisible="False" Grid.RowSpan="2"/><Grid Margin="28,24,28,5">
-      <local:FrameArt x:Name="Mat" IsHitTestVisible="False"/>
-      <Image x:Name="Picture" Stretch="Uniform" Margin="15" RenderOptions.BitmapScalingMode="HighQuality" MouseLeftButtonDown="Enlarge" Cursor="Hand" ToolTip="Click for a larger view"/>
+     <local:Sky IsHitTestVisible="False" Grid.RowSpan="2"/>
+     <Grid ClipToBounds="True" IsHitTestVisible="False">
+      <local:Stardust x:Name="Veil" Far="True"/>
+      <local:Stardust x:Name="Glints"/>
+      <local:Sparkles x:Name="Stars"/>
      </Grid>
-     <Button x:Name="Prev" HorizontalAlignment="Left" Margin="5,0" VerticalAlignment="Center" Style="{StaticResource Caption}" Width="32" Height="48" Background="#B0102040" FontSize="17" Content="&#xE76B;" Click="Previous" ToolTip="Previous session image (Left)" Visibility="Collapsed"/>
-     <Button x:Name="Next" HorizontalAlignment="Right" Margin="5,0" VerticalAlignment="Center" Style="{StaticResource Caption}" Width="32" Height="48" Background="#B0102040" FontSize="17" Content="&#xE76C;" Click="Following" ToolTip="Next session image (Right)" Visibility="Collapsed"/>
+     <local:Starlight x:Name="Dawn" Grid.RowSpan="2" IsHitTestVisible="False"/>
+     <local:Starlight x:Name="Dusk" Grid.RowSpan="2" IsHitTestVisible="False" Mirrored="True"/>
+     <Grid Margin="28,34,28,5">
+      <local:FrameArt x:Name="Mat" IsHitTestVisible="False"/>
+      <Image x:Name="Picture" Stretch="Uniform" Margin="15" RenderOptions.BitmapScalingMode="HighQuality" MouseLeftButtonDown="Enlarge" MouseWheel="HistoryWheel" Cursor="Hand" ToolTip="Click to zoom · Right-click for variations, retouch and recall"/>
+     </Grid>
+     <Border x:Name="Counter" Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Top" Background="#F0152749" BorderBrush="#987A50" BorderThickness="1" CornerRadius="13" Padding="14,3" Margin="0,3,0,0">
+      <TextBlock x:Name="PositionText" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Gold}"/>
+     </Border>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,10,0">
+      <Button x:Name="QuickButton" Content="Quick save" Click="SaveWorkspace" Foreground="{StaticResource Gold}" Padding="9,4" ToolTip="Save picture and settings in Library → Saves · Ctrl+S"/>
+     </StackPanel>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,4,0,0">
+      <Button x:Name="Reuse" Content="Reuse" Click="UseReference" Foreground="{StaticResource Gold}" Padding="9,4" ToolTip="Use this picture as your reference"/>
+     <Button x:Name="OriginalButton" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" Content="Original" Margin="6,0,0,0" Padding="9,4" Foreground="{StaticResource Gold}" Click="ViewOriginal" ToolTip="Open the original picture used for this result"/>
+     </StackPanel>
+     <Button x:Name="Prev" HorizontalAlignment="Left" Margin="5,0" VerticalAlignment="Center" Style="{StaticResource Caption}" Width="32" Height="48" Background="#B0102040" FontSize="17" Content="&#xE76B;" Click="Previous" ToolTip="Previous image (Left)" Visibility="Collapsed"/>
+     <Button x:Name="Next" HorizontalAlignment="Right" Margin="5,0" VerticalAlignment="Center" Style="{StaticResource Caption}" Width="32" Height="48" Background="#B0102040" FontSize="17" Content="&#xE76C;" Click="Following" ToolTip="Next image (Right)" Visibility="Collapsed"/>
      <Border Grid.Row="1" Margin="20,0,20,0" BorderBrush="#34496D" BorderThickness="0,1,0,0">
       <DockPanel VerticalAlignment="Center">
        <Button DockPanel.Dock="Right" Click="SaveCopy" ToolTip="Save a copy"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;"/><TextBlock Text="Save as"/></StackPanel></Button>
-       <Button DockPanel.Dock="Right" x:Name="ToolsButton" Click="ShowTools" Content="Tools" ToolTip="Compare, edit, favorite and organize" Margin="0,0,7,0"/>
-       <Button DockPanel.Dock="Right" x:Name="Reuse" Style="{StaticResource Quiet}" Click="UseReference" Margin="0,0,6,0" ToolTip="Use this picture as your reference"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE91B;"/><TextBlock Text="Reuse"/></StackPanel></Button>
+       <Button DockPanel.Dock="Right" x:Name="CanvasButton" Content="Canvas" Click="OpenCanvas" ToolTip="Crop, resize, upscale or remove the background on a copy" Padding="10,7" Margin="0,0,6,0"/>
+       <Button DockPanel.Dock="Right" x:Name="PolishButton" ToolTipService.ShowOnDisabled="True" Content="Polish" Click="OpenPolish" ToolTip="Brush one area of an imported or rendered picture and choose from four repairs" Foreground="{StaticResource Gold}" Padding="10,7" Margin="0,0,6,0"/>
+       <Button DockPanel.Dock="Right" x:Name="RefineButton" Click="OpenRefine" Content="Refine" Foreground="{StaticResource Gold}" ToolTip="Finish a copy of this picture. You can adjust it before painting." Padding="10,7" Margin="0,0,6,0"/>
        <StackPanel VerticalAlignment="Center">
         <TextBlock x:Name="TitleLine" FontFamily="Georgia" Foreground="#FFE5AC" FontSize="16" TextTrimming="CharacterEllipsis"/>
         <TextBlock x:Name="Info" Foreground="{StaticResource Muted}" FontSize="12" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
@@ -143,18 +188,20 @@
       <DockPanel>
        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
         <Button DockPanel.Dock="Right" Content="Back to preview" Click="ToggleHistory"/>
-        <StackPanel><TextBlock Text="History" FontSize="23" FontFamily="Georgia" Foreground="{StaticResource Gold}"/><TextBlock Text="Choose an image to recall its prompt and settings." Foreground="{StaticResource Muted}" FontSize="12" Margin="0,5,0,0"/></StackPanel>
+        <Button x:Name="HistoryBrowse" DockPanel.Dock="Right" Content="Browse" Margin="0,0,7,0" Foreground="{StaticResource Gold}"/>
+        <StackPanel><TextBlock Text="History" FontSize="23" FontFamily="Georgia" Foreground="{StaticResource Gold}"/><TextBlock Text="Choose a picture, then scroll through matches." Foreground="{StaticResource Muted}" FontSize="12" Margin="0,5,0,0"/></StackPanel>
        </DockPanel>
        <StackPanel DockPanel.Dock="Top" x:Name="Filters"/>
-       <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><WrapPanel x:Name="Tiles"/></ScrollViewer>
+       <ScrollViewer x:Name="HistoryScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><WrapPanel x:Name="Tiles"/></ScrollViewer>
       </DockPanel>
      </Border>
      <Border Grid.RowSpan="2" x:Name="Drawer" Visibility="Collapsed" Background="#FC0B152C" Padding="25,20">
       <DockPanel>
        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-        <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="HideDrawer" Content="Done  ×"/>
+        <Button x:Name="DismissPanel" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="HideDrawer" Content="Done  ×"/>
         <TextBlock x:Name="PanelTitle" FontSize="24" FontFamily="Georgia" Foreground="{StaticResource Gold}" VerticalAlignment="Center"/>
        </DockPanel>
+       <WrapPanel x:Name="PanelActions" DockPanel.Dock="Bottom"/>
        <ScrollViewer x:Name="PanelScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Body" Margin="0,0,10,0"/></ScrollViewer>
       </DockPanel>
      </Border>
@@ -163,6 +210,3 @@
   </Grid>
  </Border>
 </Window>
-
-
-

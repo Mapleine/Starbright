@@ -30,3 +30,232 @@ costume	メイド服	maid outfit
 costume	スーツ	suit
 costume	ドレス	dress
 costume	水着	swimsuit
+pose	立ち姿	standing pose
+pose	座り姿	sitting pose
+pose	歩く姿	walking pose
+pose	振り返る姿	looking back
+pose	手を振る姿	waving hand
+pose	伸びをする姿	stretching
+pose	腕を組む姿	arms crossed
+pose	頬杖をつく姿	resting chin on hand
+pose	前かがみの姿	leaning forward
+pose	後ろ手に手を組む姿	hands behind back
+pose	片膝をつく姿	kneeling on one knee
+pose	体育座り	sitting with knees up
+pose	あぐらをかく姿	sitting cross-legged
+pose	寝そべる姿	lying on stomach
+pose	飛び跳ねる姿	jumping
+pose	走る姿	running
+pose	スキップする姿	skipping
+pose	手を伸ばす姿	reaching out
+pose	指を差す姿	pointing
+pose	ピースサインの姿	peace sign pose
+pose	お辞儀をする姿	bowing
+pose	敬礼する姿	saluting
+pose	背伸びをする姿	standing on tiptoes
+pose	もたれかかる姿	leaning on shoulder
+pose	寄り添う姿	snuggling close
+expression	満面の笑み	beaming smile
+expression	微笑み	gentle smile
+expression	照れ笑い	bashful smile
+expression	真剣な表情	serious expression
+expression	無表情	blank expression
+expression	涙を浮かべる目	teary eyes
+expression	驚いた表情	surprised expression
+expression	きょとんとした表情	puzzled look
+expression	眠そうな表情	sleepy expression
+expression	あくび	yawning
+expression	笑い声を上げる	laughing out loud
+expression	恥ずかしそうに顔を赤らめる	blushing
+expression	頬を膨らませる	pouting with puffed cheeks
+expression	真面目な横顔	serious profile
+expression	優しいまなざし	gentle gaze
+expression	遠い目をする	gazing into distance
+expression	目を細める	squinting
+expression	決め顔	confident expression
+expression	安らかな表情	peaceful expression
+hairstyle	ロングヘア	long hair
+hairstyle	ショートヘア	short hair
+hairstyle	ボブカット	bob cut
+hairstyle	ツインテール	twin tails
+hairstyle	ポニーテール	ponytail
+hairstyle	サイドテール	side ponytail
+hairstyle	お団子ヘア	hair bun
+hairstyle	三つ編み	braided hair
+hairstyle	編み込みヘア	interwoven braids
+hairstyle	ストレートヘア	straight hair
+hairstyle	ウェーブヘア	wavy hair
+hairstyle	巻き髪	curly hair
+hairstyle	姫カット	hime cut
+hairstyle	おかっぱ	bob with blunt bangs
+hairstyle	前髪ぱっつん	blunt bangs
+hairstyle	流し前髪	side-swept bangs
+hairstyle	ハーフアップ	half updo
+hairstyle	おさげ髪	pigtails
+hairstyle	ツーサイドアップ	two side updos
+hairstyle	ゆるふわパーマ	soft perm waves
+hairstyle	腰まで届く長髪	waist-length hair
+hairstyle	内巻きボブ	inward-curled bob
+hairstyle	外ハネボブ	outward-flipped bob
+hairstyle	黒髪ロング	long black hair
+hairstyle	寝癖のついた髪	bedhead hair
+clothing	ブレザー制服	blazer school uniform
+clothing	学ラン	gakuran uniform
+clothing	甚平	jinbei
+clothing	巫女服	shrine maiden outfit
+clothing	エプロン	apron
+clothing	カーディガン	cardigan
+clothing	セーター	sweater
+clothing	パーカー	hoodie
+clothing	サマードレス	summer dress
+clothing	フリルブラウス	frilled blouse
+clothing	リボン	ribbon
+clothing	スカート	skirt
+clothing	プリーツスカート	pleated skirt
+clothing	デニムジャケット	denim jacket
+clothing	トレーナー	sweatshirt
+clothing	コート	coat
+clothing	マフラー	scarf
+clothing	ニット帽	knit hat
+clothing	麦わら帽子	straw hat
+clothing	リュックサック	backpack
+composition	全身構図	full body shot
+composition	上半身構図	upper body shot
+composition	顔のアップ	face close-up
+composition	俯瞰構図	bird's-eye view
+composition	水平構図	eye-level shot
+composition	三分割法	rule of thirds
+composition	対称構図	symmetrical composition
+composition	中央構図	centered composition
+composition	余白のある構図	negative space composition
+composition	前景ボケ	foreground bokeh
+composition	背景ボケ	background bokeh
+composition	奥行きのある構図	depth composition
+composition	広角レンズ	wide-angle lens
+composition	望遠レンズ	telephoto lens
+composition	真横からの構図	side view composition
+composition	後ろ姿の構図	back view composition
+composition	手元のアップ	close-up of hands
+composition	足元のアップ	close-up of footwear
+composition	映り込みのある構図	reflection composition
+composition	枠の中の構図	frame within a frame
+composition	二分割構図	split composition
+composition	視線誘導のある構図	leading lines composition
+environment	教室	classroom
+environment	廊下	school hallway
+environment	校庭	schoolyard
+environment	図書室	library
+environment	屋上	rooftop
+environment	部室	clubroom
+environment	音楽室	music room
+environment	体育館	gymnasium
+environment	商店街	shopping street
+environment	カフェ	cafe
+environment	パン屋	bakery
+environment	花屋	flower shop
+environment	縁側	engawa veranda
+environment	和室	tatami room
+environment	台所	kitchen
+environment	リビング	living room
+environment	子供部屋	child's room
+environment	神社	shrine
+environment	寺	temple
+environment	公園	park
+environment	海辺	seaside
+environment	森林	forest
+environment	山道	mountain path
+environment	田んぼ	rice field
+environment	駅のホーム	train platform
+prop	本	book
+prop	ノート	notebook
+prop	鉛筆	pencil
+prop	黒板	blackboard
+prop	傘	umbrella
+prop	カバン	bag
+prop	水筒	water bottle
+prop	弁当	bento box
+prop	おにぎり	rice ball
+prop	ラムネ瓶	ramune bottle
+prop	かき氷	shaved ice
+prop	風鈴	wind chime
+prop	うちわ	paper fan
+prop	提灯	paper lantern
+prop	花束	bouquet
+prop	ぬいぐるみ	stuffed animal
+prop	風船	balloon
+prop	自転車	bicycle
+prop	カメラ	camera
+prop	アコースティックギター	acoustic guitar
+prop	バイオリン	violin
+prop	絵筆	paintbrush
+prop	スケッチブック	sketchbook
+prop	ティーポット	teapot
+prop	毛糸玉	ball of yarn
+lighting	斜光	slanted light
+lighting	柔らかい光	soft light
+lighting	暖色の光	warm light
+lighting	寒色の光	cool light
+lighting	光の筋	rays of light
+lighting	窓からの光	light from window
+lighting	ランタンの灯り	lantern light
+lighting	キャンドルの灯り	candlelight
+lighting	ネオンの光	neon light
+lighting	照り返し	bounced light
+lighting	影のコントラスト	shadow contrast
+lighting	夕暮れのグラデーション	dusk gradient
+lighting	星空の明かり	starlight
+lighting	蛍の光	firefly glow
+lighting	水面の反射	water reflection
+lighting	ハイキー	high-key lighting
+lighting	ローキー	low-key lighting
+lighting	トワイライトの光	twilight glow
+fantasy	魔法使いの杖	magic wand
+fantasy	魔法陣	magic circle
+fantasy	妖精	fairy
+fantasy	天使	angel
+fantasy	精霊	spirit
+fantasy	ドラゴン	dragon
+fantasy	ユニコーン	unicorn
+fantasy	ペガサス	pegasus
+fantasy	王冠	crown
+fantasy	城	castle
+fantasy	浮遊する島	floating island
+fantasy	魔法の本	spellbook
+fantasy	光る蝶	glowing butterfly
+fantasy	鬼火	will-o'-the-wisp
+fantasy	翼	wings
+fantasy	天使の羽根	angel feathers
+fantasy	魔法の粉	magic dust
+fantasy	クリスタル	crystal
+fantasy	ポーション	potion
+fantasy	魔法のランプ	magic lamp
+fantasy	星座	constellation
+fantasy	虹色のオーラ	rainbow aura
+fantasy	スライム	slime
+fantasy	鳳凰	phoenix
+fantasy	魔法の鏡	magic mirror
+animal	猫	cat
+animal	子猫	kitten
+animal	犬	dog
+animal	子犬	puppy
+animal	うさぎ	rabbit
+animal	小鳥	small bird
+animal	インコ	parakeet
+animal	金魚	goldfish
+animal	ハムスター	hamster
+animal	狐	fox
+animal	鹿	deer
+animal	リス	squirrel
+animal	パンダ	panda
+animal	イルカ	dolphin
+animal	クジラ	whale
+animal	ペンギン	penguin
+animal	フクロウ	owl
+animal	蝶	butterfly
+animal	てんとう虫	ladybug
+animal	カエル	frog
+animal	ひよこ	chick
+animal	羊	sheep
+animal	馬	horse
+animal	白鳥	swan
+animal	亀	turtle
