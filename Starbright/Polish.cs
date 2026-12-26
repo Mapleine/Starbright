@@ -33,10 +33,6 @@ static class PolishKit
 
 public partial class MainWindow
 {
-    readonly List<Print> polishCandidates = [];
-    string? polishParent;
-    internal bool PolishReady => polishCandidates.Count > 0;
-
     void Polish(Print? p)
     {
         if (Blocked) throw new BusyException();
@@ -70,31 +66,72 @@ public partial class MainWindow
         var job = new Job(recipe, editor.Candidates, true, studio.Snapshot(pixels), studio.Put(editor.Strokes),
             parent, Edges: editor.Options, Label: "Polish");
         job.Validate();
-        polishCandidates.Clear();
-        polishParent = parent;
-        Enqueue([job]);
-        Status.Text = $"Polishing {editor.Candidates} candidates";
+        if(Enqueue([job]) && core.Paused && core.Error==null && running==null)
+            Status.Text = $"Queued {editor.Candidates} repairs   ·   Review queue";
+    }
+
+    CancellationTokenSource? repairSearch;
+
+    internal static bool IsRepair(Print p) => p.Settings is {Label:"Polish", Source:not null, Ticket:string ticket}
+        && Guid.TryParseExact(ticket,"N",out _) && p.Recipe.Mode==Mode.Inpaint;
+
+    internal static List<Print> Repairs(string gallery,Print selected,CancellationToken token)
+    {
+        if(!IsRepair(selected))return [];
+        var job=selected.Settings!;
+        return PrintStore.Records(gallery,token)
+            .Where(p=>IsRepair(p) && p.Settings!.Ticket==job.Ticket && p.Settings.Source==job.Source)
+            .Take(Engine.MaxBatch).OrderBy(p=>p.Recipe.Seed).ToList();
+    }
+
+    async void ReopenPolish(Print selected)
+    {
+        OpenPanel("Polish");
+        var message=Note("Finding repairs from this batch…");
+        Add(message);
+        using var search=repairSearch=new CancellationTokenSource();
+        try
+        {
+            var candidates=await Task.Run(()=>Repairs(gallery,selected,search.Token));
+            if(search.IsCancellationRequested)return;
+            if(candidates.Count==0)message.Text="These pictures have moved out of the Gallery.";
+            else ShowPolishPanel(selected.Settings?.Parent,candidates);
+        }
+        catch(OperationCanceledException) when(search.IsCancellationRequested) { }
+        catch(Exception ex){if(!search.IsCancellationRequested)message.Text=ex.Message;}
+        finally { if(repairSearch==search)repairSearch=null; }
     }
 
     internal void ShowPolishPanel(string? parent, IReadOnlyList<Print> candidates)
     {
         OpenPanel("Polish");
-        Add(Note("Compare the candidates. Right-click a candidate for View full size (scroll to zoom, drag to pan) or Compare with original. Pixels outside the feathered mask stay byte-identical — the feather rim blends the repair into the original. 2K pictures use a local padded crop or the full canvas for large masks. Every candidate stays in History — the original is kept."));
-        Print? original = parent == null ? null : Records().FirstOrDefault(x => x.File == parent);
+        var original=PrintStore.Find(gallery,parent);
+        string? key=candidates.FirstOrDefault()?.Settings?.Source;
+        bool snapshot=key!=null && studio.HasPicture(key);
+        bool canCompare=snapshot || original!=null;
+        Add(Note("Choose a repair, or right-click to inspect it at full size. Every candidate stays in History."+
+            (canCompare?" Compare with original shows what changed inside the mask.":" The original input is missing.")));
+        void ShowOriginal()
+        {
+            if(original!=null)ShowPrint(original);
+            else if(snapshot)ShowImported(studio.Read(key!),"Original input");
+        }
         void Pick(Print c)
         {
             ShowPrint(c);
-            HideDrawer(this, new RoutedEventArgs());
-            Status.Text = "Polish repair chosen  ·  original kept in History";
+            HideDrawer(this,new());
+            Status.Text="Polish repair chosen";
         }
         var grid = new WrapPanel();
         foreach (var c in candidates)
         {
             var card = new StackPanel { Margin = new(0, 0, 10, 10) };
-            card.Children.Add(new Image { Source = Imaging.Read(Path.Combine(gallery, c.File), 240), Height = 180, Stretch = Stretch.Uniform });
-            card.Children.Add(Note($"Seed {c.Recipe.Seed}  ·  {c.Seconds:F1} s  ·  0.55 strength"));
+            var thumb=new Image {Height=180,Stretch=Stretch.Uniform};
+            card.Children.Add(thumb);
+            _=LoadThumb(thumb,c.File,PanelThumbnails,width:240);
+            card.Children.Add(Note($"Seed {c.Recipe.Seed}  ·  {c.Seconds:F1} s  ·  {c.Recipe.Strength:P0} change"));
             var pick = new Button { Content = card, Padding = new(4), Margin = new(0, 0, 6, 6), Tag = c, ToolTip = "Click to keep this repair  ·  Right-click to view full size or compare" };
-            pick.Click += (_, _) => Pick(c);
+            pick.Click += (_, _) => Guard(()=>Pick(c));
             string label = $"Polish candidate  ·  Seed {c.Recipe.Seed}  ·  {c.Seconds:F1} s";
             var menu = new ContextMenu();
             void Item(string name, Action click)
@@ -104,7 +141,11 @@ public partial class MainWindow
                 menu.Items.Add(item);
             }
             Item("View full size", () => Viewer(PixelsOf(c), label));
-            if (original != null) Item("Compare with original", () => Viewer(PixelsOf(c), label, PixelsOf(original), "Original", true));
+            System.Windows.Automation.AutomationProperties.SetName(pick,label);
+            if(canCompare)Item("Compare with original",()=>{
+                var before=snapshot?studio.Read(key!):PixelsOf(original);
+                Viewer(PixelsOf(c),label,Imaging.Fit(before,c.Recipe.Width,c.Recipe.Height),"Original",true);
+            });
             Item("Keep this repair", () => Pick(c));
             Item("Copy image", () => Clipboard.SetImage(PixelsOf(c)));
             pick.ContextMenu = menu;
@@ -113,11 +154,12 @@ public partial class MainWindow
         Add(grid);
         var keep = Act("Keep original", () =>
         {
-            if (original != null) ShowPrint(original);
+            ShowOriginal();
+            HideDrawer(this,new());
             Status.Text = "Original kept";
         });
-        keep.IsEnabled = original != null;
+        keep.IsEnabled = canCompare;
         Footer(keep, Act("Close", () => HideDrawer(this, new RoutedEventArgs())));
-        if (original != null) ShowPrint(original);
+        ShowOriginal();
     }
 }

@@ -18,7 +18,12 @@ static class CommandLine
     static async Task<object> Execute(string action,string path,string gallery,bool available)
     {
         if (action=="catalog")return new {version=ModelCatalog.Version,profiles=ModelCatalog.All};
-        if (action=="inventory") return MainWindow.InventoryPaths().Select(file=>new {file, installed=File.Exists(file)});
+        var paths=Installation.Load(AppContext.BaseDirectory);
+        if (action=="inventory")
+        {
+            if(paths.Error!=null)throw new InvalidDataException(paths.Error);
+            return ModelCatalog.Files.Select(paths.Resolve).Select(file=>new {file, installed=File.Exists(file)});
+        }
         if (action=="inspect")
         {
             var p=PrintStore.Read(path);
@@ -36,7 +41,7 @@ static class CommandLine
             var r=new Recipe(q.Model,q.Prompt,q.Negative,q.Width,q.Height,q.Seed??Random.Shared.NextInt64(1,10000000000),
                 q.Steps??Recipe.DefaultSteps(q.Model),q.Mode,q.Strength,q.Lora,q.Guidance,q.Alternate,q.Guide);
             r.Validate();
-            ModelCatalog.Check(r);
+            ModelCatalog.Check(r,paths);
             if(q.Mode==Mode.Inpaint) throw new ArgumentException("Use the interactive mask editor for inpainting.");
             string? id=null,parent=null;
             if(q.Input!=null)
@@ -52,7 +57,7 @@ static class CommandLine
             jobs.Add(j);
         }
         var output=new List<Print>();
-        await using var engine=new Engine(gallery);
+        await using var engine=new Engine(gallery,paths);
         foreach(var job in jobs)
         {
             var (image,mask)=store.Prepare(job);

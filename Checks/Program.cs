@@ -7,6 +7,7 @@ using System.Windows.Media.Imaging;
 
 if (args.FirstOrDefault() == "ui") { UiChecks.Run(args.Contains("generate")); return; }
 if (args.FirstOrDefault() == "studio04") { await StudioChecks.Run(args.Contains("gpu")); return; }
+if (args.FirstOrDefault() == "preflight") { await PreflightChecks.Run(); return; }
 var root = Path.GetFullPath(".work/verification");
 var first = new Recipe(Edition.Turbo, Recipe.Example, Recipe.Avoid, 1024, 1024, 90607, 6);
 if(args.FirstOrDefault()=="guidedcancel")

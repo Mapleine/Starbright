@@ -32,13 +32,16 @@ public partial class MainWindow : Window
     (int W, int H) SizeChoice => Recipe.Sizes[Math.Max(0, Sizes.SelectedIndex)];
 
     public MainWindow() : this(Path.Combine(AppContext.BaseDirectory, "Gallery")) { }
-    internal MainWindow(string directory)
+    readonly string installDirectory;
+    internal MainWindow(string directory, string? installDirectory=null)
     {
+        this.installDirectory=installDirectory??AppContext.BaseDirectory;
         gallery = directory;
         studio = new(directory);
-        engine = new(directory);
-        journal = new(directory);
+        engine = new(directory,Installation.Load(this.installDirectory));
         ledger = new(directory);
+        core = new(new QueueJournal(directory));
+        runner = new(core, engine);
         InitializeComponent();
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
@@ -72,10 +75,15 @@ public partial class MainWindow : Window
         WatchElodie();
         SetupHints();
         saveNotice.Tick+=(_,_)=>{saveNotice.Stop();QuickButton.Content="Quick save";};
-        Closed+=(_,_)=>saveNotice.Stop();
+        Closed+=(_,_)=>{saveNotice.Stop();EndCanvas();};
         SetupMotion();
         HistoryScroll.ScrollChanged+=(_,e)=>{
-            if(Shelf.IsVisible && e.VerticalOffset+e.ViewportHeight>=e.ExtentHeight-360)
+            if(Shelf.IsVisible && e.VerticalChange<0 && e.VerticalOffset<360)
+            {
+                var previous=previousHistory;
+                Dispatcher.InvokeAsync(()=>Guard(()=>previous?.Invoke()),System.Windows.Threading.DispatcherPriority.Loaded);
+            }
+            else if(Shelf.IsVisible && e.VerticalOffset+e.ViewportHeight>=e.ExtentHeight-360)
                 Guard(()=>moreHistory?.Invoke());
         };
         HistoryBrowse.Click+=(_,_)=>Guard(()=>browseHistory?.Invoke());
@@ -177,148 +185,6 @@ public partial class MainWindow : Window
         Amount.ScaleX = 0;
     }
 
-    List<Print>? historyTrail;
-    Action? browseHistory,moreHistory;
-    IEnumerator<Print>? historyReader;
-    void EndHistory()
-    {
-        moreHistory=browseHistory=null;
-        historyReader?.Dispose();
-        historyReader=null;
-    }
-    void SetTrail(List<Print>? hits)
-    {
-        openedSave=null;
-        historyTrail=hits;
-        Prev.Visibility=Next.Visibility=(hits??session).Count>1?Visibility.Visible:Visibility.Collapsed;
-        if(hits!=null)
-        {
-            Counter.Visibility=Visibility.Visible;
-            Picture.ContextMenu=ArtworkMenu(preview);
-            PositionText.Text=$"History   {hits.FindIndex(p=>p.File==preview?.File)+1} / {hits.Count}";
-            if(preview?.Settings!=null)Info.Text+="   ·   Batch "+batchPosition;
-            Info.ToolTip=Info.Text;
-        }
-    }
-    string batchPosition="";
-    void RecallHistory(Print p,List<Print> hits)
-    {
-        Recall(p.Recipe,p);
-        SetTrail(hits);
-    }
-    void HistoryWheel(object sender, MouseWheelEventArgs e)
-    {
-        if(historyTrail==null || e.Delta==0)return;
-        Cycle(e.Delta<0?1:-1);
-        e.Handled=true;
-    }
-    void ToggleHistory(object sender, RoutedEventArgs e)
-    {
-        if (Shelf.IsVisible) { HideDrawer(sender,e); return; }
-        HideDrawer(sender,e);
-        Filters.Children.Clear();
-        var search = Field("", "Search prompts, models and collections");
-        search.ToolTip = "Search prompts, models and collections";
-        var stars = new ComboBox { ItemsSource = new[] { "All images", "★ Favorites", "Rated 4+", "Rated 5" }, SelectedIndex = 0, Width = 135, Margin = new(8,0,0,0) };
-        var filter = new DockPanel { Margin = new(0,0,0,12) };
-        DockPanel.SetDock(stars,Dock.Right);
-        filter.Children.Add(stars);
-        filter.Children.Add(search);
-        Filters.Children.Add(Note("Search prompts, models, seeds and collections"));
-        Filters.Children.Add(filter);
-        List<Print> hits=[];
-        List<Print> All()
-        {
-            if(historyReader!=null)
-            {
-                while(historyReader.MoveNext())hits.Add(historyReader.Current);
-                historyReader.Dispose();
-                historyReader=null;
-            }
-            return hits;
-        }
-        bool Matches(Print entry)
-        {
-            var mark=GetMark(entry);
-            if(stars.SelectedIndex==1 && !mark.Favorite || stars.SelectedIndex>=2 && mark.Rating<stars.SelectedIndex+2)return false;
-            return $"{mark.Collection} {entry.Recipe.Prompt} {entry.Recipe.Model} {entry.Recipe.Seed} {entry.File} {entry.Settings?.Parent}".Contains(search.Text.Trim(),StringComparison.OrdinalIgnoreCase);
-        }
-        void BrowseAll(Print? entry)
-        {
-            All();
-            if(hits.Count>0)BrowsePrints(hits,entry??hits[0]);
-            else if(search.Text=="" && stars.SelectedIndex==0)Viewer(example,"Example");
-            else Status.Text="No matching pictures";
-        }
-        browseHistory=()=>BrowseAll(null);
-        void Refresh()
-        {
-            historyReader?.Dispose();
-            hits=[];
-            historyReader=Records().Where(Matches).GetEnumerator();
-            HistoryScroll.ScrollToHome();
-            Tiles.Children.Clear();
-            void Tile(Print? entry, BitmapSource thumb)
-            {
-                var card = new StackPanel();
-                var picture = new Image { Source = entry == null ? thumb : null, Width = 124, Height = 134, Stretch = Stretch.Uniform };
-                card.Children.Add(picture);
-                if (entry != null) _ = LoadThumb(picture,entry.File);
-                RenderOptions.SetBitmapScalingMode(card, BitmapScalingMode.HighQuality);
-                card.Children.Add(new TextBlock
-                {
-                    Text = entry == null ? "Example" : (GetMark(entry).Favorite ? "★ " : "") + entry.Created.ToString("MMM d  ·  HH:mm"),
-                    FontSize = 12,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    Margin = new(0, 5, 0, 1)
-                });
-                var button = new Button { Content = card, Margin = new(0, 0, 9, 10), Padding = new(4), ToolTip = entry?.Recipe.Prompt ?? original.Prompt };
-                button.ContextMenu=ArtworkMenu(entry,entry==null?null:()=>BrowseAll(entry),entry==null);
-                button.Click += (_, _) => Guard(() => {if(entry==null)Recall(original,null);else RecallHistory(entry,All());});
-                Tiles.Children.Add(button);
-            }
-            int shown=0;
-            moreHistory=()=>{
-                for(int i=0;i<60;i++)
-                {
-                    if(shown==hits.Count)
-                    {
-                        if(historyReader==null || !historyReader.MoveNext())
-                        {
-                            historyReader?.Dispose();
-                            historyReader=null;
-                            moreHistory=null;
-                            if(stars.SelectedIndex==0 && search.Text=="")Tile(null,example);
-                            break;
-                        }
-                        hits.Add(historyReader.Current);
-                    }
-                    Tile(hits[shown++],example);
-                }
-            };
-            Shelf.Visibility=Visibility.Visible;
-            Guard(moreHistory);
-        }
-        var delay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
-        delay.Tick += (_,_) => { delay.Stop(); if (Shelf.IsVisible) Refresh(); };
-        search.TextChanged += (_,_) => { delay.Stop(); delay.Start(); };
-        stars.SelectionChanged += (_,_) => Refresh();
-        Refresh();
-    }
-
-    readonly SemaphoreSlim decoders = new(2);
-    async Task LoadThumb(Image target,string file)
-    {
-        await decoders.WaitAsync();
-        try
-        {
-            if (closing) return;
-            target.Source = await Task.Run(()=>Imaging.Read(Path.Combine(gallery,file),180));
-        }
-        catch (Exception ex) { target.ToolTip = ex.Message; }
-        finally { decoders.Release(); }
-    }
-
     void ModelChanged(object sender, SelectionChangedEventArgs e)
     {
         lora = 1; alternate = false; guidance = null; UpdateTune();
@@ -338,7 +204,7 @@ public partial class MainWindow : Window
     void SeedChanged(object sender, TextChangedEventArgs e) { if (SeedHint != null) SeedHint.Visibility = Seed.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; }
     void ClearPrompt(object sender, RoutedEventArgs e) { Prompt.Clear(); Prompt.Focus(); }
     void Randomize(object sender, RoutedEventArgs e) => Seed.Clear();
-    void FitForm() => Prompt.Height = Math.Clamp(ActualHeight - 664 - (paused ? 30 : 0) -
+    void FitForm() => Prompt.Height = Math.Clamp(ActualHeight - 664 - (core.Paused ? 30 : 0) -
         (Method switch { Mode.Inpaint or Mode.Reference or Mode.Pose => 66, Mode.Remix => 22, _ => 0 }), 82, 166);
     void UpdateSizeHint()
     {
@@ -391,7 +257,17 @@ public partial class MainWindow : Window
         int inset=Method==Mode.Extend?256:0;
         return Imaging.Fit(reference!, SizeChoice.W-inset, SizeChoice.H-inset);
     }
-    void UpdateMini() => Mini.Source = reference == null ? null : Method == Mode.Reference ? reference : Fitted();
+    void UpdateMini()
+    {
+        if(reference==null || Method==Mode.Reference){Mini.Source=reference;return;}
+        int inset=Method==Mode.Extend?256:0;
+        int w=SizeChoice.W-inset,h=SizeChoice.H-inset;
+        // This on-screen thumbnail is 42 by 38 DIPs. Keep the same exact aspect
+        // ratio as the mask editor without allocating another full 2K canvas.
+        int divisor=1;
+        while(Math.Max(w,h)>128*divisor)divisor*=2;
+        Mini.Source=Imaging.Fit(reference,w/divisor,h/divisor);
+    }
     void Attach(BitmapSource? bitmap, string? parent = null)
     {
         edges = new();
@@ -411,6 +287,7 @@ public partial class MainWindow : Window
         FitForm();
         if (bitmap != null)
         {
+            EndHistory();
             Shelf.Visibility = Visibility.Collapsed;
             Status.Text = "Image edits use a centered crop";
             RefPanel.BringIntoView();
@@ -523,6 +400,7 @@ public partial class MainWindow : Window
         e.Cancel = true;
         if (closing) return;
         closing = true;
+        EndHistory();
         elodieWatch.Stop();
         IsEnabled = false;
         idle.Stop();

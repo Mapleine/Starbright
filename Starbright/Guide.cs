@@ -26,6 +26,8 @@ public partial class MainWindow
         DismissIntro(sender,e);
         OpenPanel("Your first pictures");
         Add(Note("Try the library scene or write your own prompt. These shortcuts open the tools without starting a painting."));
+        if(engine.Paths.Problem!=null || ModelCatalog.Missing(original,engine.Paths).Length>0)
+            Row(Act("Set up Quick sketch",Inventory,true));
         var manual=Path.Combine(AppContext.BaseDirectory,"QuickStart.html");
         if(File.Exists(manual))Row(Act("Illustrated quick start",()=>
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(manual){UseShellExecute=true}),true));
@@ -131,7 +133,7 @@ public partial class MainWindow
                 size.Item1,size.Item2,p?.Recipe.Seed??original.Seed,
                 30,Mode.Remix,strength.Value/100);
             Restore(new Job(r,Source:studio.Snapshot(image),Parent:p?.File));
-            Status.Text=paused||running!=null?"Ready   ·   Add this copy to the queue":"Ready   ·   Click Generate artwork";
+            Status.Text=core.Paused||running!=null?"Ready   ·   Add this copy to the queue":"Ready   ·   Click Generate artwork";
         }
         Footer(Act("Prepare high detail",()=>Prepare(Edition.Large),true),Act("Prepare balanced",()=>Prepare(Edition.Standard)));
     }

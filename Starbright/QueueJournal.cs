@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Starbright;
 
-internal sealed class QueueJournal(string gallery)
+internal sealed class QueueJournal(string gallery) : IQueueStore
 {
     private const int Version = 1;
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
@@ -27,12 +27,24 @@ internal sealed class QueueJournal(string gallery)
                 JsonSerializer.Serialize(stream, snapshot, JsonOptions);
                 stream.Flush(flushToDisk: true);
             }
-            File.Move(tempPath, SnapshotPath, overwrite: true);
-            moved = true;
+            // The replace can lose a transient race with an external reader
+            // (indexer or scanner) holding the old snapshot open. Retry briefly.
+            for (int attempt = 1; ; attempt++)
+            {
+                try { File.Move(tempPath, SnapshotPath, overwrite: true); moved = true; break; }
+                catch (Exception e) when (attempt < 5 && (e is IOException or UnauthorizedAccessException))
+                {
+                    Thread.Sleep(20 * attempt);
+                }
+            }
         }
         finally
         {
-            if (created && !moved) File.Delete(tempPath);
+            if (created && !moved)
+            {
+                try { File.Delete(tempPath); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
         }
     }
 

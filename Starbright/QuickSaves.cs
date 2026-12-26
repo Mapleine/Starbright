@@ -42,7 +42,7 @@ public partial class MainWindow
             ?source with {Recipe=r,Count=1,RandomSeed=false,BatchOffset=0}:null;
         bool missing=job!=null && studio.MissingInputs(job).Any();
         if(job!=null && !missing)Restore(job);
-        else if(r!=null)Restore(new(r with {Mode=Mode.Text,Guide=null}));
+        else if(r!=null)Restore(new(r with {Mode=Mode.Text,Guide=null,Crop=null}));
         else {HideDrawer(this,new());Attach(null);}
         ShowImported(picture,"Library   ·   "+item.Created.ToString("MMM d, HH:mm"));
         openedSave=item;

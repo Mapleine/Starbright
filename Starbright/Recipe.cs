@@ -10,7 +10,7 @@ record CropOptions(int X, int Y, int Width, int Height)
     {
         if (X < 0 || Y < 0 || Width <= 0 || Height <= 0 ||
             X % Alignment != 0 || Y % Alignment != 0 || Width % Alignment != 0 || Height % Alignment != 0 ||
-            X + Width > canvasWidth || Y + Height > canvasHeight ||
+            (long)X + Width > canvasWidth || (long)Y + Height > canvasHeight ||
             (X == 0 && Y == 0 && Width == canvasWidth && Height == canvasHeight))
             throw new ArgumentException("Check the local repair crop.");
     }
@@ -67,7 +67,9 @@ record Recipe(Edition Model, string Prompt, string Negative, int Width, int Heig
             throw new ArgumentException("Unsupported sampler or guidance for this model.");
     }
 
-    // Match the local Gem benchmark graphs. Each request uses a single latent.
+    // A repair crop only applies to the mask that created it.
+    public Recipe ForRemix() => this with { Mode=Mode.Remix, Crop=null, Guide=null };
+
     public Recipe Draft()
     {
         var options = Guide ?? new();

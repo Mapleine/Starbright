@@ -135,6 +135,7 @@ sealed class Studio(string gallery)
         foreach(var (key,kind) in new[]{(j.Source,"original picture"),(j.PoseSource,"pose guide"),(j.Ink,"painted mask")})
             if(key!=null && !File.Exists(Asset(key)))yield return kind;
     }
+    public bool HasPicture(string key) => Regex.IsMatch(key, @"\A[A-F0-9]{64}\.png\z") && File.Exists(Asset(key));
     public BitmapSource Read(string key, int width = 0) => Imaging.Read(Asset(key), width);
     public StrokeCollection Strokes(string key) => new(new MemoryStream(File.ReadAllBytes(Asset(key))));
     public byte[]? PreparePose(Job job) => job.PoseSource == null ? null :

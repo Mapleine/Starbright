@@ -34,16 +34,13 @@ static class ModelCatalog
         if(big)yield return Files[5];
         yield return Files[6];
     }
-    public static string Resolve(string file)
+    public static string[] Missing(Recipe r, Installation paths) =>
+        Required(r).Where(file=>!File.Exists(paths.Resolve(file))).ToArray();
+
+    public static void Check(Recipe r, Installation paths)
     {
-        var primary=Path.Combine(Engine.ModelRoot,file);
-        var shared=Path.Combine(Engine.Root,"ComfyUI","models",file);
-        return !File.Exists(primary) && File.Exists(shared)?shared:primary;
-    }
-    public static string[] Missing(Recipe r)=>Required(r).Where(file=>!File.Exists(Resolve(file))).ToArray();
-    public static void Check(Recipe r)
-    {
-        if(Missing(r) is {Length:>0} missing)
+        if(paths.Problem is string problem) throw new InvalidOperationException(problem);
+        if(Missing(r, paths) is {Length:>0} missing)
             throw new FileNotFoundException("This painting needs "+string.Join(", ",missing.Select(Path.GetFileName))+". Check Settings → Shared models.");
     }
 }

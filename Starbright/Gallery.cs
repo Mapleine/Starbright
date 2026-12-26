@@ -43,7 +43,7 @@ public partial class MainWindow
         if(p.Settings?.Sheet is string sheet) Row(Act("Open contact sheet",()=>Sketchbook(sheet),true));
         if(p.DraftFile is string draft)
         {
-            Print Draft()=>Records().FirstOrDefault(x=>x.File==draft)??throw new IOException("The draft is missing from History.");
+            Print Draft()=>PrintStore.Find(gallery,draft)??throw new IOException("The draft is missing from History.");
             Row(Act("View draft",()=>{ShowPrint(Draft());HideDrawer(this,new());},true),
                 Act("Compare with draft",()=>Viewer(image,"Finish",PixelsOf(Draft()),"Draft",true)));
         }
@@ -56,7 +56,7 @@ public partial class MainWindow
         if(p.Settings?.Parent is string parent)
         {
             Add(Note("This picture was made from an earlier image."));
-            Row(Act("View parent",()=>{var src=Records().First(x=>x.File==parent);ShowPrint(src);HideDrawer(this,new());}));
+            Row(Act("View parent",()=>{var src=PrintStore.Find(gallery,parent)??throw new IOException("The parent picture is missing from History.");ShowPrint(src);HideDrawer(this,new());}));
         }
         if(p.Settings?.Grid is string grid) Row(Act("See XY grid",()=>DisplayGrid(grid),true));
     }

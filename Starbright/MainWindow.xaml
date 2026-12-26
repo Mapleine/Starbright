@@ -25,13 +25,13 @@
       <Button x:Name="SketchButton" Style="{StaticResource Quiet}" Foreground="{StaticResource Gold}" Click="ShowSketchbook" Content="Sketchbook" ToolTip="Draft a sheet and refine your picks"/>
       <Button x:Name="LibraryButton" Style="{StaticResource Quiet}" Click="ShowLibrary" Content="Library" ToolTip="Styles, characters and prompt tags"/>
       <Button x:Name="QueueButton" ToolTip="Review waiting pictures, pause work or free your graphics card." Click="ShowQueue" Content="Queue" Style="{StaticResource Quiet}"/>
-      <Button Style="{StaticResource Caption}" FontSize="16" Click="OpenFolder" Content="&#xE8B7;" ToolTip="Open gallery folder"/>
-      <Button x:Name="Cog" Content="&#xE713;" Click="ShowSettings" Style="{StaticResource Caption}" FontSize="16" ToolTip="Settings and GPU memory"/>
-      <Button x:Name="HistoryButton" Click="ToggleHistory" Margin="8,0,15,0"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE81C;" Style="{StaticResource Glyph}"/><TextBlock Text="History"/></StackPanel></Button>
+      <Button Style="{StaticResource Caption}" FontSize="16" Click="OpenFolder" AutomationProperties.Name="Open Gallery folder" Content="&#xE8B7;" ToolTip="Open gallery folder"/>
+      <Button x:Name="Cog" AutomationProperties.Name="Settings and GPU memory" Content="&#xE713;" Click="ShowSettings" Style="{StaticResource Caption}" FontSize="16" ToolTip="Settings and GPU memory"/>
+      <Button x:Name="HistoryButton" AutomationProperties.Name="History" Click="ToggleHistory" Margin="8,0,15,0"><StackPanel Orientation="Horizontal"><TextBlock Text="&#xE81C;" Style="{StaticResource Glyph}"/><TextBlock Text="History"/></StackPanel></Button>
       <Border Width="1" Background="{StaticResource Edge}" Height="20" Margin="0,0,9,0"/>
-      <Button Content="&#xE921;" Style="{StaticResource Caption}" Click="Minimize" ToolTip="Minimize"/>
-      <Button x:Name="MaxButton" Content="&#xE922;" Style="{StaticResource Caption}" Click="Maximize" ToolTip="Maximize or restore"/>
-      <Button Content="&#xE8BB;" Style="{StaticResource Caption}" Click="Exit" ToolTip="Close"/>
+      <Button Content="&#xE921;" Style="{StaticResource Caption}" Click="Minimize" AutomationProperties.Name="Minimize" ToolTip="Minimize"/>
+      <Button x:Name="MaxButton" AutomationProperties.Name="Maximize or restore" Content="&#xE922;" Style="{StaticResource Caption}" Click="Maximize" ToolTip="Maximize or restore"/>
+      <Button Content="&#xE8BB;" Style="{StaticResource Caption}" Click="Exit" AutomationProperties.Name="Close Starbright" ToolTip="Close"/>
      </StackPanel>
     </Grid>
    </Border>
@@ -170,8 +170,8 @@
       <Button x:Name="Reuse" Content="Reuse" Click="UseReference" Foreground="{StaticResource Gold}" Padding="9,4" ToolTip="Use this picture as your reference"/>
      <Button x:Name="OriginalButton" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" Content="Original" Margin="6,0,0,0" Padding="9,4" Foreground="{StaticResource Gold}" Click="ViewOriginal" ToolTip="Open the original picture used for this result"/>
      </StackPanel>
-     <Button x:Name="Prev" HorizontalAlignment="Left" Margin="5,0" VerticalAlignment="Center" Style="{StaticResource Caption}" Width="32" Height="48" Background="#B0102040" FontSize="17" Content="&#xE76B;" Click="Previous" ToolTip="Previous image (Left)" Visibility="Collapsed"/>
-     <Button x:Name="Next" HorizontalAlignment="Right" Margin="5,0" VerticalAlignment="Center" Style="{StaticResource Caption}" Width="32" Height="48" Background="#B0102040" FontSize="17" Content="&#xE76C;" Click="Following" ToolTip="Next image (Right)" Visibility="Collapsed"/>
+     <Button x:Name="Prev" AutomationProperties.Name="Previous image" HorizontalAlignment="Left" Margin="5,0" VerticalAlignment="Center" Style="{StaticResource Caption}" Width="32" Height="48" Background="#B0102040" FontSize="17" Content="&#xE76B;" Click="Previous" ToolTip="Previous image (Left)" Visibility="Collapsed"/>
+     <Button x:Name="Next" AutomationProperties.Name="Next image" HorizontalAlignment="Right" Margin="5,0" VerticalAlignment="Center" Style="{StaticResource Caption}" Width="32" Height="48" Background="#B0102040" FontSize="17" Content="&#xE76C;" Click="Following" ToolTip="Next image (Right)" Visibility="Collapsed"/>
      <Border Grid.Row="1" Margin="20,0,20,0" BorderBrush="#34496D" BorderThickness="0,1,0,0">
       <DockPanel VerticalAlignment="Center">
        <Button DockPanel.Dock="Right" Click="SaveCopy" ToolTip="Save a copy"><StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE74E;"/><TextBlock Text="Save as"/></StackPanel></Button>

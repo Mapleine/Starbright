@@ -7,12 +7,15 @@ namespace Starbright;
 
 public partial class MainWindow
 {
-    string? Needs(Job job)
+    string? Needs(Job job,Func<string,bool>? unavailable=null,bool? runtimeMissing=null)
     {
         try
         {
-            var missing=studio.MissingInputs(job).Concat(ModelCatalog.Missing(job.Recipe).Select(Path.GetFileName)).ToArray();
-            return missing.Length==0 ? null : string.Join(", ",missing);
+            unavailable ??= file=>!File.Exists(engine.Paths.Resolve(file));
+            var missing=studio.MissingInputs(job).Concat(ModelCatalog.Required(job.Recipe).Where(unavailable)
+                .Select(Path.GetFileName)).ToList();
+            if(runtimeMissing ?? engine.Paths.Problem!=null)missing.Insert(0,"ComfyUI portable");
+            return missing.Count==0 ? null : string.Join(", ",missing);
         }
         catch(InvalidDataException) { return "a valid saved reference"; }
     }
@@ -39,7 +42,7 @@ public partial class MainWindow
             restore.IsEnabled=needs==null;
             if(entry.LastFile is string file)
                 Row(Act("View last picture",()=>{
-                    var p=Records().FirstOrDefault(p=>p.File==file)??throw new IOException("This picture has moved out of the Gallery.");
+                    var p=PrintStore.Find(gallery,file)??throw new IOException("This picture has moved out of the Gallery.");
                     ShowPrint(p); HideDrawer(this,new());
                 },true),restore);
             else Row(restore);

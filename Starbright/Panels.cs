@@ -9,8 +9,10 @@ namespace Starbright;
 
 public partial class MainWindow
 {
-    void OpenPanel(string title)
+    void OpenPanel(string title,bool keepCanvas=false)
     {
+        CancelPreflight();
+        if(!keepCanvas)EndCanvas();
         PanelActions.Children.Clear();
         DismissPanel.Content="Done  ×";
         EndHistory();
@@ -26,6 +28,8 @@ public partial class MainWindow
     }
     void HideDrawer(object sender, RoutedEventArgs e)
     {
+        CancelPreflight();
+        EndCanvas();
         PanelActions.Children.Clear();
         EndHistory();
         appendSketch=null;
@@ -34,8 +38,6 @@ public partial class MainWindow
         poseDrop=null;
         Drawer.Visibility = Shelf.Visibility = Visibility.Collapsed;
         Body.Children.Clear();
-        Tiles.Children.Clear();
-        Filters.Children.Clear();
     }
     void Add(params UIElement[] elements)
     {
@@ -44,7 +46,12 @@ public partial class MainWindow
     TextBlock Heading(string label) => new() { Text = label, Style = (Style)FindResource("Heading") };
     TextBlock Note(string text) => new() { Text = text, FontSize = 13, Foreground = (Brush)FindResource("Muted"),
         TextWrapping = TextWrapping.Wrap, Margin = new(0,4,0,7) };
-    static TextBox Field(string text, string help) => new() { Text=text, ToolTip=help, MinHeight=36, Margin=new(0,2,0,6) };
+    static TextBox Field(string text, string help)
+    {
+        var field=new TextBox { Text=text, ToolTip=help, MinHeight=36, Margin=new(0,2,0,6) };
+        System.Windows.Automation.AutomationProperties.SetName(field,help);
+        return field;
+    }
     Button Act(string name, Action click, bool primary=false)
     {
         var b = new Button { Content=name, Margin=new(0,3,7,4) };
@@ -70,7 +77,10 @@ public partial class MainWindow
     {
         OpenPanel("Settings");
         var cfg=studio.Book.Settings;
+        if(engine.Paths.Problem!=null || ModelCatalog.Missing(original,engine.Paths).Length>0)
+            Row(Act("Set up Quick sketch",Inventory,true));
         var keep=new ComboBox { ItemsSource=new[]{"While Starbright is open","Until idle","Release after each job","Release when the queue finishes"},SelectedIndex=(int)cfg.Keep };
+        System.Windows.Automation.AutomationProperties.SetName(keep,"When to release GPU memory");
         var timeout=Field(cfg.Minutes.ToString(),"1–1440 minutes");
         var label=Heading("Idle timeout in minutes  ·  1–1440");
         void VisibilityChanged() => timeout.Visibility=label.Visibility=keep.SelectedIndex==1 ? Visibility.Visible : Visibility.Collapsed;
@@ -91,7 +101,9 @@ public partial class MainWindow
             if (keep.SelectedIndex==1 && (!int.TryParse(timeout.Text,out n) || n is <1 or >1440))
                 throw new ArgumentException("Choose 1–1440 minutes.");
             studio.Book.Settings=new((Retention)keep.SelectedIndex,n,handoff.IsChecked==true,simple.IsChecked==true);
-            studio.Save(); UpdateSky(); Twinkle.Active=current!=null && !studio.Book.Settings.Simple; WatchElodie(); ArmIdle(); SettingsPanel();
+            try { studio.Save(); }
+            catch { studio.Book.Settings=cfg; throw; }
+            UpdateSky(); Twinkle.Active=core.Current!=null && !studio.Book.Settings.Simple; WatchElodie(); ArmIdle(); SettingsPanel();
         },true),unloadButton);
         Add(Heading("NVIDIA   ·   RTX 4070 SUPER"), engineStatus=Note(EngineStatus()),
             Note("Unload model frees GPU memory while idle. Stop generation first if you’re painting. Waiting jobs stay in the queue."),
@@ -99,19 +111,142 @@ public partial class MainWindow
         Row(Act("Model settings & XY grid",Tuning),Act("Shared models",Inventory));
         RenderDetails();
     }
+    internal Installation Folders => engine.Paths;
+    internal void SetFolders(Installation selection)
+    {
+        if(running!=null || releasing || engine.Pid!=null)
+            throw new InvalidOperationException("Finish painting and unload the model in Settings before changing folders.");
+        engine.Paths=selection.Save(installDirectory);
+        Inventory();
+    }
+
     void Inventory()
     {
         OpenPanel("Shared models");
+        var paths=engine.Paths;
+        var missing=ModelCatalog.Missing(original,paths);
+        bool busy=running!=null || releasing || engine.Pid!=null;
+        string summary=paths.Problem ?? (missing.Length==0 ? "ComfyUI and all four Quick sketch files found." :
+            "Missing for Quick sketch  ·  "+string.Join(", ",missing.Select(Path.GetFileName)));
+        Add(Heading("Quick sketch setup"),Note(summary));
+        Row(Act("Check installation",RunPreflight));
+        if(busy)Add(Note("Finish painting and unload the model in Settings to change folders."));
+        void Folder(bool runtime)
+        {
+            string folder=runtime?paths.Root:paths.ModelRoot;
+            string? custom=runtime?paths.ComfyFolder:paths.ModelsFolder;
+            string name=runtime?"ComfyUI portable":"Models";
+            Add(Heading(name+(custom==null?"   ·   Automatic":"   ·   Custom")),Note(folder));
+            void Save(string? path)=>SetFolders(runtime?paths with {ComfyFolder=path}:paths with {ModelsFolder=path});
+            var pick=Act(runtime?"Choose ComfyUI folder…":"Choose models folder…",()=>{
+                var dialog=new Microsoft.Win32.OpenFolderDialog { Title="Choose "+name+" folder" };
+                if(Directory.Exists(folder))dialog.InitialDirectory=folder;
+                if(dialog.ShowDialog(this)==true)Save(dialog.FolderName);
+            });
+            var reset=Act("Use automatic",()=>Save(null));
+            System.Windows.Automation.AutomationProperties.SetName(reset,"Use automatic "+name+" folder");
+            pick.IsEnabled=!busy;
+            reset.IsEnabled=!busy && custom!=null;
+            Row(pick,reset);
+        }
+        Folder(true);
+        Folder(false);
+        Add(Note("Choose only a trusted ComfyUI installation. Starbright runs its Python and nodes. Changes save immediately beside the app. Shared ComfyUI models fill in missing files."));
+        var resetAll=Act("Reset folders",()=>SetFolders(new()));
+        resetAll.IsEnabled=!busy && (paths.Error!=null || paths.ComfyFolder!=null || paths.ModelsFolder!=null);
+        Footer(Act("Back to settings",SettingsPanel),Act("Recheck",Inventory),resetAll);
+        var quick=ModelCatalog.Required(original).ToHashSet();
+        foreach(bool basic in new[]{true,false})
+        {
+            Add(Heading(basic?"Quick sketch files":"Other models and tools"));
+            foreach(var file in ModelCatalog.Files.Where(f=>quick.Contains(f)==basic))
+            {
+                string path=paths.Resolve(file);
+                var item=Note((File.Exists(path)?"✓  ":"Missing   ·   ")+file);
+                item.ToolTip=path;
+                Add(item);
+            }
+        }
         Add(Heading($"Compatibility catalog   ·   v{ModelCatalog.Version}"));
         foreach(var entry in ModelCatalog.All)
             Add(Note($"{entry.Name}   ·   {entry.Steps} steps   ·   {entry.Sampler} / {entry.Schedule}   ·   CFG {entry.Guidance}"));
-        Add(Note("Supported   ·   Gem 2.9B character guidance, native 2K LoRAs and direct 3.8B character references. High-detail draft-and-finish remains available.\nExperimental   ·   Pose and combined references.\nUnsupported   ·   Fast 2B reference adapters."),Heading("Installed files"),Note(Engine.ModelRoot));
-        foreach (var path in InventoryPaths())
-            Add(Note((File.Exists(path) ? "✓  " : "Missing   ·   ")+Path.GetFileName(path)));
-        Row(Act("Back to settings",SettingsPanel));
+        Add(Note("Supported   ·   Gem 2.9B character guidance, native 2K LoRAs and direct 3.8B character references. High-detail draft-and-finish remains available.\nExperimental   ·   Pose and combined references.\nUnsupported   ·   Fast 2B reference adapters."));
     }
-    internal static IEnumerable<string> InventoryPaths() =>
-        ModelCatalog.Files.Select(ModelCatalog.Resolve);
+
+    internal Func<CancellationToken,Task<string>>? preflightQuery;
+    internal PreflightResult? ShownPreflight => lastPreflight;
+    CancellationTokenSource? preflight;
+    PreflightResult? lastPreflight;
+    void CancelPreflight()
+    {
+        preflight?.Cancel();
+        preflight?.Dispose();
+        preflight=null;
+    }
+    internal Recipe SelectedRecipe()
+    {
+        var (w,h)=SizeChoice;
+        int steps=int.TryParse(Steps.Text,out int n)?n:Recipe.DefaultSteps(Selected);
+        GuideOptions? options=null;
+        if(Method is Mode.Reference or Mode.Pose)
+            options=Method==Mode.Reference && Selected==Edition.Large ? guide with { Direct = guide.Direct ?? true } : guide;
+        return new Recipe(Selected,Prompt.Text,Negative.Text,w,h,1,steps,Method,Strength.Value/100,lora,guidance,alternate,options);
+    }
+    void RunPreflight()
+    {
+        OpenPanel("Installation check");
+        var source = preflight = new CancellationTokenSource();
+        var token = source.Token;
+        var recipe = SelectedRecipe();
+        var paths = engine.Paths;
+        Add(Heading("Checking installation…"),Note("Reading folders and catalog files and asking NVIDIA about the graphics card. Nothing is started, installed or changed."));
+        Row(Act("Back to shared models",Inventory),Act("Cancel",Inventory));
+        _ = Task.Run(async () =>
+        {
+            PreflightResult? result = null;
+            Exception? failure = null;
+            try { result = await Preflight.Check(recipe, paths, preflightQuery, token); }
+            catch (OperationCanceledException) { return; }
+            catch (Exception e) { failure = e; }
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (token.IsCancellationRequested || !ReferenceEquals(preflight, source)) return;
+                preflight = null;
+                source.Dispose();
+                if (failure != null) { Guard(() => throw failure); return; }
+                ShowPreflight(result!);
+            }, System.Windows.Threading.DispatcherPriority.Background);
+        });
+    }
+    void ShowPreflight(PreflightResult r)
+    {
+        lastPreflight = r;
+        Body.Children.Clear();
+        PanelScroll.ScrollToTop();
+        Add(Heading("Summary"),Note(r.Summary));
+        Add(Heading("Runtime files"),Note(PreflightText(r.Runtime)+"  ·  "+r.RuntimeDetail));
+        Add(Heading("Base models"),Note(CategoryText(r.BaseModels)));
+        Add(Heading("Required adapters"),Note(CategoryText(r.Adapters)));
+        Add(Heading("Optional tools"),Note(CategoryText(r.OptionalTools)));
+        Add(Heading("Graphics  ·  NVIDIA RTX 4070 SUPER"),Note(r.Graphics.Row));
+        Add(Heading("Selected workflow"),Note(r.Selected.State == PreflightState.Ready ? "Ready  ·  every file this workflow needs is found."
+            : "Missing "+r.Selected.Missing.Length+"  ·  "+string.Join(", ",r.Selected.Missing.Select(Path.GetFileName))));
+        if (r.Affected.Length > 0)
+            Add(Heading("Workflows needing files"),Note(string.Join("\n",r.Affected.Select(w=>w.Name+"  ·  "+(w.Missing.Length == 1 ? "1 file missing" : w.Missing.Length+" files missing")))));
+        Add(Heading("Nodes"),Note("Not checked  ·  Node checks start the local engine and are not part of this read-only check."));
+        var details = new TextBox { Text=r.Details, IsReadOnly=true, TextWrapping=TextWrapping.Wrap, MinHeight=96, Margin=new(0,2,0,6),
+            Foreground=(Brush)FindResource("Light") };
+        System.Windows.Automation.AutomationProperties.SetName(details,"Installation check details");
+        Add(Heading("Error details"),details);
+        Footer(Act("Retry",RunPreflight,true),Act("Copy report",CopyPreflight),Act("Shared models",Inventory));
+    }
+    static string PreflightText(PreflightState s) => s switch
+    {
+        PreflightState.Ready => "Ready", PreflightState.Error => "Saved settings unreadable", PreflightState.Missing => "Missing files", _ => "Not confirmed"
+    };
+    static string CategoryText(CategoryCheck c) => c.State == PreflightState.Ready ? "All found."
+        : (c.State == PreflightState.Optional ? "Optional  ·  missing " : "Missing ")+c.Missing.Length+"  ·  "+string.Join(", ",c.Missing.Select(Path.GetFileName));
+    void CopyPreflight() { if (lastPreflight != null) Clipboard.SetText(lastPreflight.Report); }
 
     void ShowTuning(object sender,RoutedEventArgs e)=>Tuning();
     void UpdateTune()

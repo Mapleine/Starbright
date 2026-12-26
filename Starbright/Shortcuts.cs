@@ -31,7 +31,7 @@ public partial class MainWindow
     BitmapSource PixelsOf(Print? p)=>p==null?(imported??example):p.File.StartsWith('@')?studio.Read(AssetOf(p)):Imaging.Read(Path.Combine(gallery,p.File));
     void Vary(Print? p)
     {
-        var r=(p?.Recipe??original) with {Mode=Mode.Remix,Strength=.28,Seed=Random.Shared.NextInt64(1,10000000000)};
+        var r=(p?.Recipe??original).ForRemix() with {Strength=.28,Seed=Random.Shared.NextInt64(1,10000000000)};
         Enqueue([new Job(r,4,true,studio.Snapshot(PixelsOf(p)),Parent:p?.File)]);
     }
     void Retry(Print? p)
@@ -55,7 +55,7 @@ public partial class MainWindow
         var r=p?.Recipe??original;
         var pixels=PixelsOf(p);
         ShowPrint(p);
-        Restore(new Job(r with {Mode=Mode.Remix,Strength=.65},RandomSeed:true,Source:studio.Snapshot(pixels),Parent:p?.File));
+        Restore(new Job(r.ForRemix() with {Strength=.65},RandomSeed:true,Source:studio.Snapshot(pixels),Parent:p?.File));
         Modes.SelectedIndex=1;
         Strength.Value=65;
         EditMask(this,new());
@@ -118,6 +118,7 @@ public partial class MainWindow
         Item("Retry with a new seed",()=>Retry(p));
         Item("Retouch…",()=>Retouch(p));
         if (p != null || imported != null) Item("Polish",()=>Polish(p));
+        if(p!=null && IsRepair(p))Item("Compare repairs",()=>ReopenPolish(p));
         if(p?.Settings?.Source!=null)Item("Compare with input",()=>CompareInput(p));
         Item("Restore settings",()=>Recall(p?.Recipe??original,p));
         Item("Copy image",()=>Clipboard.SetImage(PixelsOf(p)));

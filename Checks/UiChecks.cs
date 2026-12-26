@@ -20,7 +20,9 @@ static class UiChecks
                 var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 app.InitializeComponent();
                 var gallery = Path.GetFullPath(".work/window-" + Guid.NewGuid().ToString("N"));
-                var ui = new MainWindow(gallery) { ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -5000, Top = 0, ShowActivated = false };
+                var install=Path.Combine(gallery,"App");
+                Directory.CreateDirectory(install);
+                var ui = new MainWindow(gallery,install) { ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = -5000, Top = 0, ShowActivated = false };
                 ui.Show();
                 ui.Dispatcher.InvokeAsync(async () =>
                 {
@@ -70,6 +72,364 @@ static class UiChecks
                 var rows=card.Children.OfType<WrapPanel>().Concat(card.Children.OfType<StackPanel>().SelectMany(s=>s.Children.OfType<WrapPanel>()));
                 foreach(var row in rows)foreach(var b in row.Children.OfType<Button>())yield return b;
             }
+        }
+        if(Environment.GetCommandLineArgs().Contains("scale"))
+        {
+            const int total=1200;
+            var bytes=Imaging.Encode(Imaging.Read("Starbright/Art/Library.png",32));
+            Directory.CreateDirectory(Path.Combine(gallery,"Studio"));
+            var log=new JobLedger(gallery);
+            await Task.Run(()=>{
+                using var lines=File.CreateText(Path.Combine(gallery,"Studio","runs.jsonl"));
+                var path=Path.Combine(gallery,"test.png");
+                for(int i=0;i<total;i++)
+                {
+                    var r=new Recipe(Edition.Turbo,$"garden {i} 光",Recipe.Avoid,768,768,i,6);
+                    var j=new Job(r,Ticket:Guid.NewGuid().ToString("N"));
+                    File.WriteAllBytes(path,bytes);
+                    var file=Path.Combine($"Batch-{i/12:D4}",$"{i:D4}.png");
+                    PrintStore.Save(path,gallery,new(r,file,1,DateTime.Now,j));
+                    var line=System.Text.Json.JsonSerializer.Serialize(new RunEntry(DateTime.Now,j.Ticket!,"Finished",j,1,file));
+                    for(int n=0;n<5;n++)lines.WriteLine(line);
+                }
+            });
+            for(int i=0;i<2;i++)
+            {
+                var allocated=GC.GetAllocatedBytesForCurrentThread();
+                var clock=System.Diagnostics.Stopwatch.StartNew();
+                var words=log.Read("").Where(e=>e.Saved>0).Take(200).ToList();
+                Console.WriteLine($"Ledger 200 / {total*5} {clock.ElapsedMilliseconds} ms, {GC.GetAllocatedBytesForCurrentThread()-allocated:N0} allocated bytes");
+                Assert(words.Count==200 && words[0].Settings.Recipe.Seed==total-1 && words[^1].Settings.Recipe.Seed==total-40,"Newest prompts");
+            }
+            var elapsed=System.Diagnostics.Stopwatch.StartNew();
+            Click(ui.HistoryButton);
+            Console.WriteLine($"History open handler {elapsed.ElapsedMilliseconds} ms");
+            while(ui.Tiles.Children.Count<60 && elapsed.Elapsed.TotalSeconds<15)await Task.Delay(10);
+            Assert(ui.Tiles.Children.Count==60,"First 60 tiles");
+            Console.WriteLine($"First page {elapsed.ElapsedMilliseconds} ms");
+            elapsed.Restart();
+            Click((Button)ui.Tiles.Children[0]);
+            Console.WriteLine($"History selection handler {elapsed.ElapsedMilliseconds} ms");
+            while(ui.Shelf.IsVisible && elapsed.Elapsed.TotalSeconds<15)await Task.Delay(10);
+            Assert(ui.PositionText.Text.Contains($"1 / {total}"),"All results navigable");
+            Click(ui.Next);
+            Assert(ui.Seed.Text==(total-2).ToString(),"Correct next image");
+            Click(ui.HistoryButton);
+            ((DockPanel)ui.Filters.Children[1]).Children.OfType<TextBox>().Single().Text="missing";
+            Click(ui.HistoryButton);
+            Click(ui.HistoryButton);
+            var filter=((DockPanel)ui.Filters.Children[1]).Children.OfType<TextBox>().Single();
+            filter.Text="garden 92 光";
+            for(int i=0;i<500 && ui.Tiles.Children.Count==0;i++)await Task.Delay(10);
+            Assert(ui.Tiles.Children.Count==1 && Equals(((Button)ui.Tiles.Children[0]).ToolTip,"garden 92 光"),"Cancelled search cannot overwrite a reopened shelf");
+            filter.Text="unmatched";
+            for(int i=0;i<500 && !((TextBlock)ui.Filters.Children[2]).Text.StartsWith("No matches");i++)await Task.Delay(10);
+            Assert(ui.Tiles.Children.Count==0 && !ui.HistoryBrowse.IsEnabled && ((TextBlock)ui.Filters.Children[2]).Text.StartsWith("No matches"),"No-results feedback");
+            await Capture(ui,"empty-history");
+            Console.WriteLine("PASS large history, stale searches, empty filter and recent prompts");
+            return;
+        }
+        async Task OpenHistory()
+        {
+            Click(ui.HistoryButton);
+            for(int i=0;i<500 && ui.Tiles.Children.Count==0;i++)await Task.Delay(10);
+            Assert(ui.Tiles.Children.Count>0,"History populated");
+        }
+        if(Environment.GetCommandLineArgs().Contains("historybench"))
+        {
+            int total=1000;
+            var argv=Environment.GetCommandLineArgs();
+            int ai=Array.IndexOf(argv,"historybench");
+            if(ai>=0 && ai+1<argv.Length && int.TryParse(argv[ai+1],out int argTotal))total=argTotal;
+            ui.Width=1090;ui.Height=820;ui.UpdateLayout();
+            var bytes=Imaging.Encode(Imaging.Read("Starbright/Art/Library.png",64));
+            var build=System.Diagnostics.Stopwatch.StartNew();
+            await Task.Run(()=>{
+                Directory.CreateDirectory(Path.Combine(gallery,"Studio"));
+                var tmp=Path.Combine(gallery,"seed.png");
+                for(int i=0;i<total;i++)
+                {
+                    var r=new Recipe(Edition.Turbo,$"garden {i} 光",Recipe.Avoid,768,768,i,6);
+                    var j=new Job(r,Ticket:Guid.NewGuid().ToString("N"));
+                    File.WriteAllBytes(tmp,bytes);
+                    PrintStore.Save(tmp,gallery,new(r,Path.Combine($"Batch-{i/12:D4}",$"{i:D4}.png"),1,DateTime.Now,j));
+                }
+                File.Delete(tmp);
+            });
+            var scan=System.Diagnostics.Stopwatch.StartNew();
+            int scanned=await Task.Run(()=>PrintStore.Records(gallery).Count());
+            Console.WriteLine($"HistoryBench total={total} buildMs={build.ElapsedMilliseconds} fullScanMs={scan.ElapsedMilliseconds} records={scanned}");
+            double lastTick=0, maxStall=0;
+            var probeWatch=System.Diagnostics.Stopwatch.StartNew();
+            var probe=new DispatcherTimer(DispatcherPriority.Send){Interval=TimeSpan.FromMilliseconds(10)};
+            probe.Tick+=(_,_)=>{var now=probeWatch.Elapsed.TotalMilliseconds;var gap=now-lastTick;if(lastTick>0 && gap>maxStall)maxStall=gap;lastTick=now;};
+            probe.Start();
+            var proc=System.Diagnostics.Process.GetCurrentProcess();
+            GC.Collect();GC.WaitForPendingFinalizers();GC.Collect();
+            long ws0=proc.PrivateMemorySize64, managed0=GC.GetTotalMemory(true);
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            Click(ui.HistoryButton);
+            double handler=watch.Elapsed.TotalMilliseconds;
+            bool ThumbsReady()=>ui.Tiles.Children.OfType<Button>().All(b=>b.Tag is not MainWindow.TileState s || s.Entry==null || s.Picture.Source!=null);
+            while(ui.Tiles.Children.Count<60 && watch.Elapsed.TotalSeconds<20)await Task.Delay(5);
+            double firstTiles=watch.Elapsed.TotalMilliseconds;
+            for(int i=0;i<600 && !ThumbsReady();i++)await Task.Delay(10);
+            double firstThumbs=watch.Elapsed.TotalMilliseconds;
+            long decoded=0;
+            foreach(var b in ui.Tiles.Children.OfType<Button>())
+                if(b.Tag is MainWindow.TileState{Entry:not null,Picture.Source:BitmapSource thumbSrc})decoded+=(long)thumbSrc.PixelWidth*thumbSrc.PixelHeight;
+            long ws1=proc.PrivateMemorySize64, managed1=GC.GetTotalMemory(false);
+            Console.WriteLine($"HistoryBench openHandlerMs={handler:F1} firstTilesMs={firstTiles:F0} firstThumbsMs={firstThumbs:F0} maxDispatcherStallMs={maxStall:F0}");
+            Console.WriteLine($"HistoryBench decodedPixelsFirstPage={decoded} privateDeltaMB={(ws1-ws0)/1048576.0:F1} managedDeltaMB={(managed1-managed0)/1048576.0:F1}");
+            var firstTip=((Button)ui.Tiles.Children[0]).ToolTip;
+            int children0=ui.Tiles.Children.Count;
+            int maxChildren=children0;
+            for(int page=2;page<=10;page++)
+            {
+                var lastTip=((Button)ui.Tiles.Children[^1]).ToolTip;
+                var t=System.Diagnostics.Stopwatch.StartNew();
+                ui.HistoryScroll.ScrollToEnd();
+                for(int i=0;i<300;i++)
+                {
+                    await Task.Delay(10);
+                    if(ui.Tiles.Children.Count>0 && !Equals(((Button)ui.Tiles.Children[^1]).ToolTip,lastTip))break;
+                }
+                await Task.Delay(80);
+                maxChildren=Math.Max(maxChildren,ui.Tiles.Children.Count);
+                Console.WriteLine($"HistoryBench page={page} children={ui.Tiles.Children.Count} ms={t.ElapsedMilliseconds} offset={ui.HistoryScroll.VerticalOffset:F0} extent={ui.HistoryScroll.ExtentHeight:F0} stallMs={maxStall:F0}");
+            }
+            Assert(maxChildren<=241,"History tiles bounded");
+            for(int page=0;page<10 && !Equals(((Button)ui.Tiles.Children[0]).ToolTip,firstTip);page++)
+            {
+                ui.HistoryScroll.ScrollToHome();
+                for(int wait=0;wait<100 && ui.HistoryScroll.VerticalOffset<360;wait++)await Task.Delay(10);
+                await Task.Delay(200);
+            }
+            Assert(Equals(((Button)ui.Tiles.Children[0]).ToolTip,firstTip),"History restores newest tile");
+            long ws2=proc.PrivateMemorySize64;
+            Console.WriteLine($"HistoryBench afterPages maxChildren={maxChildren} privateDeltaMB={(ws2-ws0)/1048576.0:F1}");
+            var realTile=(Button)ui.Tiles.Children.OfType<Button>().First(b=>b.Tag is MainWindow.TileState{Entry:not null});
+            var selection=System.Diagnostics.Stopwatch.StartNew();
+            realTile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            double selectionMs=selection.Elapsed.TotalMilliseconds;
+            for(int i=0;i<2000;i++)
+            {
+                await Task.Delay(10);
+                if(ui.Status.Text=="Settings restored")break;
+            }
+            await Task.Delay(150);
+            Console.WriteLine($"HistoryBench selectionMs={selectionMs:F1} shelfAfterSelection={ui.Shelf.IsVisible}");
+            if(!ui.Shelf.IsVisible)
+            {
+                Click(ui.HistoryButton);
+                for(int i=0;i<500 && ui.Tiles.Children.Count==0;i++)await Task.Delay(10);
+            }
+            await Task.Delay(300);
+            ui.HistoryScroll.ScrollToVerticalOffset(Math.Min(4000,ui.HistoryScroll.ScrollableHeight));
+            await Task.Delay(200);
+            double offsetBefore=ui.HistoryScroll.VerticalOffset;
+            bool closed=false;
+            var closer=new DispatcherTimer(DispatcherPriority.Send){Interval=TimeSpan.FromMilliseconds(50)};
+            closer.Tick+=(_,_)=>{
+                var modal=ui.OwnedWindows.OfType<Window>().FirstOrDefault();
+                if(modal==null)return;
+                var close=Descendants<Button>(modal).FirstOrDefault(b=>Equals(b.Content,"Close"));
+                if(close!=null){close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));closed=true;closer.Stop();}
+            };
+            closer.Start();
+            var browse=System.Diagnostics.Stopwatch.StartNew();
+            Click(ui.HistoryBrowse);
+            for(int i=0;i<8000 && !closed;i++)await Task.Delay(10);
+            double browseMs=browse.Elapsed.TotalMilliseconds;
+            for(int i=0;i<200 && ui.OwnedWindows.Count>0;i++)await Task.Delay(10);
+            await Task.Delay(300);
+            closer.Stop();
+            Console.WriteLine($"HistoryBench browseAllMs={browseMs:F0} viewerClosed={closed} scrollBeforeViewer={offsetBefore:F0} scrollAfterViewer={ui.HistoryScroll.VerticalOffset:F0} owned={ui.OwnedWindows.Count} status='{ui.Status.Text}' summary='{(ui.Filters.Children.Count>2 && ui.Filters.Children[2] is TextBlock st ? st.Text : "?")}'");
+            probe.Stop();
+            Console.WriteLine("PASS large-history measurement pass");
+            return;
+        }
+        if(Environment.GetCommandLineArgs().Contains("canvasmem"))
+        {
+            ui.Width=1090;ui.Height=820;ui.UpdateLayout();
+            var proc=System.Diagnostics.Process.GetCurrentProcess();
+            var memPath=Path.Combine(gallery,"mem-2k.png");
+            File.WriteAllBytes(memPath,Imaging.Encode(Imaging.Draw(2560,1408,g=>g.DrawImage(Imaging.Read("Starbright/Art/Library.png"),new Rect(0,0,2560,1408)))));
+            ui.Import(memPath);
+            GC.Collect();GC.WaitForPendingFinalizers();GC.Collect();
+            long baseManaged=GC.GetTotalMemory(true), baseWs=proc.PrivateMemorySize64;
+            void Sample(string step)
+            {
+                GC.Collect();GC.WaitForPendingFinalizers();
+                long managed=GC.GetTotalMemory(true);
+                proc.Refresh();
+                long ws=proc.PrivateMemorySize64;
+                Console.WriteLine($"CanvasMem step={step} deltaManagedMB={(managed-baseManaged)/1048576.0:F1} deltaPrivateMB={(ws-baseWs)/1048576.0:F1} absPrivateMB={ws/1048576.0:F0}");
+            }
+            Button Press2(string title)=>ui.Body.Children.OfType<WrapPanel>().SelectMany(x=>x.Children.OfType<Button>())
+                .Concat(ui.PanelActions.Children.OfType<Button>()).First(b=>Equals(b.Content,title));
+            Click(ui.CanvasButton);
+            ui.UpdateLayout();
+            if(ui.Body.Children.OfType<Image>().FirstOrDefault()?.Source is BitmapSource openBitmap)
+                Console.WriteLine($"CanvasMem opened={openBitmap.PixelWidth}x{openBitmap.PixelHeight}");
+            Sample("open-2560x1408");
+            for(int i=1;i<=10;i++){Click(Press2("Flip"));if(i%5==0)Sample($"flip-{i}");}
+            for(int i=1;i<=6;i++){Click(Press2("Monochrome"));Click(Press2("Apply monochrome"));Sample($"monochrome-{i}");}
+            var fields=ui.Body.Children.OfType<WrapPanel>().SelectMany(x=>x.Children.OfType<TextBox>()).ToArray();
+            fields[0].Text="1792";fields[1].Text="2688";
+            Click(Press2("Resize"));
+            Sample("resize-1792x2688");
+            for(int i=0;i<17;i++)Click(Press2("Undo"));
+            Sample("undo-to-start");
+            Click(Press2("Redo"));
+            Sample("redo-one");
+            var redo=Press2("Redo");redo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Sample("redo-two");
+            Console.WriteLine("PASS large-edit memory instrumentation pass");
+            return;
+        }
+        if(Environment.GetCommandLineArgs().Contains("recovery"))
+        {
+            var app=Path.Combine(gallery,"App");
+            var config=Path.Combine(app,"Starbright.paths.json");
+            string runtime=Path.Combine(app,"Portable engine");
+            string models=Path.Combine(app,"My models");
+            Directory.CreateDirectory(models);
+            Directory.CreateDirectory(Path.Combine(runtime,"python_embeded"));
+            Directory.CreateDirectory(Path.Combine(runtime,"ComfyUI"));
+            File.WriteAllText(Path.Combine(runtime,"python_embeded","python.exe"),"fixture");
+            File.WriteAllText(Path.Combine(runtime,"ComfyUI","main.py"),"fixture");
+            void Press(string text)=>Click(ui.Body.Children.OfType<WrapPanel>().SelectMany(x=>x.Children.OfType<Button>())
+                .Concat(ui.PanelActions.Children.OfType<Button>()).First(b=>Equals(b.Content,text)));
+            ui.Width=880;ui.Height=652;
+            Click(ui.Cog);Press("Shared models");
+            ui.SetFolders(new(runtime,models));
+            Assert(ui.Folders==Installation.Load(app) && ui.Folders.Root==runtime && ui.Folders.ModelRoot==models,"Folder choices applied and persisted");
+            await Capture(ui,"setup-compact");
+            using(var held=File.Open(config,FileMode.Open,FileAccess.Read,FileShare.Read))
+            {
+                try{ui.SetFolders(new(null,models));throw new Exception("Changed locked settings");}
+                catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){}
+                Assert(ui.Folders.Root==runtime && Installation.Load(app)==ui.Folders,"Failed settings change rolled back");
+            }
+            Press("Back to settings");Press("Save settings");
+            Assert(Installation.Load(app).Root==runtime,"Other preferences leave folders alone");
+            ui.Width=1090;ui.Height=820;
+            Press("Shared models");Press("Reset folders");
+            Assert(!File.Exists(config) && ui.Folders==new Installation(),"Automatic reset");
+            await Capture(ui,"setup");
+            Click(ui.QueueButton);Press("Build queue first");
+            ui.Seed.Text="1234";Click(ui.Go);
+            var queue=new QueueJournal(gallery);
+            var before=queue.Load().Single();
+            string path=Path.Combine(gallery,"Studio","queue.json");
+            using(var held=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+            {
+                Click(ui.ClearWaiting);
+                Assert(ui.Waiting==1 && ui.Status.Text.Contains("Queue not saved"),"Failed clear must retain job");
+                ui.Seed.Text="9876";Click(ui.Go);
+                Assert(ui.Waiting==1 && queue.Load().Single()==before,"Failed enqueue must not leak");
+                Press("Duplicate");Press("Remove");
+                Assert(ui.Waiting==1 && queue.Load().Single()==before,"Failed duplicate and remove must roll back");
+                Press("Edit");ui.Seed.Text="1111";Click(ui.Go);
+                Assert(ui.ActionText.Text=="Save job changes" && queue.Load().Single()==before,"Failed edit remains editable");
+                await Capture(ui,"queue-error");
+            }
+            Click(ui.Go);
+            Assert(queue.Load().Single().Recipe.Seed==1111 && ui.EngineId==null,"Retry persists once without auto dispatch");
+            MainWindow retry;
+            using(var held=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.None))
+            {
+                retry=new MainWindow(gallery,app){ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=-5000,ShowActivated=false};
+                retry.Show();
+                Click(retry.QueueButton);
+                Assert(retry.Waiting==0 && retry.Status.Text.Contains("Check saved queue"),"Locked startup recovery");
+            }
+            Click(retry.Body.Children.OfType<WrapPanel>().SelectMany(x=>x.Children.OfType<Button>()).Single(b=>Equals(b.Content,"Retry loading queue")));
+            Assert(retry.Waiting==1 && retry.EngineId==null && retry.QueueNotice.IsVisible,"Retry recovers paused");
+            retry.Close();
+            Click(ui.ClearWaiting);
+            Assert(queue.Load().Count==0 && ui.Waiting==0,"Clear after unlock");
+            Console.WriteLine("PASS installation folder persistence, locked save rollback, queue edits, retry and paused recovery");
+            return;
+        }
+        if(Environment.GetCommandLineArgs().Contains("preflightlive"))
+        {
+            void PressLive(string text)=>Click(ui.Body.Children.OfType<WrapPanel>().SelectMany(x=>x.Children.OfType<Button>())
+                .Concat(ui.PanelActions.Children.OfType<Button>()).First(b=>Equals(b.Content,text)));
+            Click(ui.Cog);PressLive("Shared models");
+            PressLive("Check installation");
+            for(int i=0;i<600 && ui.ShownPreflight==null;i++)await Task.Delay(50);
+            var live=ui.ShownPreflight ?? throw new Exception("Live preflight returned a result");
+            Assert(live.Graphics.UsedMiB!=null
+                && (live.Graphics.State is PreflightState.Ready or PreflightState.Busy),
+                "Real nvidia-smi answered with the 4070 SUPER");
+            Assert(ui.EngineId==null && ui.Waiting==0,"Live preflight starts no engine or queue job");
+            Console.WriteLine(live.Summary);
+            Console.WriteLine(live.Graphics.Detail);
+            Console.WriteLine(live.Report);
+            await Capture(ui,"preflight-live");
+            Console.WriteLine("PASS live installation preflight (real nvidia-smi)");
+            return;
+        }
+        if(Environment.GetCommandLineArgs().Contains("preflight"))
+        {
+            var app=Path.Combine(gallery,"App");
+            string runtime=Path.Combine(app,"Portable engine");
+            string models=Path.Combine(app,"My models");
+            Directory.CreateDirectory(models);
+            Directory.CreateDirectory(Path.Combine(runtime,"python_embeded"));
+            Directory.CreateDirectory(Path.Combine(runtime,"ComfyUI"));
+            File.WriteAllText(Path.Combine(runtime,"python_embeded","python.exe"),"fixture");
+            File.WriteAllText(Path.Combine(runtime,"ComfyUI","main.py"),"fixture");
+            foreach(var file in new[]{"diffusion_models/"+ModelCatalog.Small,"loras/"+Recipe.TurboAdapter,
+                "text_encoders/qwen_3_06b_base.safetensors","vae/qwen_image_vae.safetensors"})
+            {
+                var target=Path.Combine(models,file);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.WriteAllText(target,"fixture");
+            }
+            void Press(string text)=>Click(ui.Body.Children.OfType<WrapPanel>().SelectMany(x=>x.Children.OfType<Button>())
+                .Concat(ui.PanelActions.Children.OfType<Button>()).First(b=>Equals(b.Content,text)));
+            const string gpu="596.35, RTX 4070 SUPER, GPU-11111111-1111-1111-1111-111111111111, 64, 12282";
+            int runs=0;
+            var hold=new TaskCompletionSource<string>();
+            ui.preflightQuery=_=>{Interlocked.Increment(ref runs);return hold.Task;};
+            Click(ui.Cog);Press("Shared models");
+            ui.SetFolders(new(runtime,models));
+            Press("Check installation");
+            Assert(ui.PanelTitle.Text=="Installation check" && ui.EngineId==null,"Preflight opens without an engine");
+            Press("Back to shared models");
+            hold.SetResult(gpu);
+            await Task.Delay(250);
+            Assert(ui.PanelTitle.Text=="Shared models" && ui.ShownPreflight==null,"Dismissed preflight result is discarded");
+            ui.preflightQuery=_=>{Interlocked.Increment(ref runs);return Task.FromResult(gpu);};
+            Press("Check installation");
+            for(int i=0;i<200 && ui.ShownPreflight==null;i++)await Task.Delay(25);
+            var shown=ui.ShownPreflight;
+            Assert(shown!=null && shown.Ready,"Preflight result shown");
+            ui.UpdateLayout();
+            var texts=ui.Body.Children.OfType<TextBlock>().Select(t=>t.Text).ToArray();
+            Assert(texts.Contains("Summary") && texts.Any(t=>t.StartsWith("Graphics")) && texts.Contains("Selected workflow")
+                && texts.Contains("Runtime files") && texts.Contains("Nodes"),"Summary, runtime, graphics and workflow rows");
+            var details=ui.Body.Children.OfType<TextBox>().Single();
+            Assert(details.IsReadOnly && details.Focusable
+                && System.Windows.Automation.AutomationProperties.GetName(details)=="Installation check details",
+                "Focusable read-only error details");
+            Assert(ui.EngineId==null && ui.Waiting==0,"Preflight starts no engine or queue job");
+            Press("Copy report");
+            var copied=Clipboard.GetText();
+            Assert(copied==shown!.Report && copied.Contains("Starbright installation report") && copied.Contains("Graphics: READY"),
+                "Copy report puts the allowlisted report on the clipboard");
+            int afterShow=runs;
+            Press("Retry");
+            for(int i=0;i<200 && runs==afterShow;i++)await Task.Delay(25);
+            await Task.Delay(100);
+            ui.UpdateLayout();
+            Assert(runs==afterShow+1 && ui.ShownPreflight!=null && ui.EngineId==null,"Retry reruns the read-only check");
+            await Capture(ui,"preflight");
+            Console.WriteLine("PASS installation preflight panel");
+            return;
         }
         if(Environment.GetCommandLineArgs().Contains("signature07"))
         {
@@ -161,7 +521,7 @@ static class UiChecks
                 File.WriteAllBytes(path,bytes);
                 PrintStore.Save(path,gallery,new(recipe,$"Batch-{k/6:D2}\\{k:D2}.png",1,DateTime.Now,new(recipe)));
             }
-            Click(ui.HistoryButton);await Task.Delay(200);
+            await OpenHistory();await Task.Delay(200);
             Assert(ui.Tiles.Children.Count==60,"First page");
             ui.HistoryScroll.ScrollToEnd();await Task.Delay(350);
             Assert(ui.Tiles.Children.Count==67,"Scroll to 66 plus example");
@@ -177,7 +537,7 @@ static class UiChecks
             Assert(ui.Prompt.Text=="test 6" && ui.Negative.Text=="avoid","Render prompts");
             Click(ui.LibraryButton);Press("With my edits");
             Assert(ui.Prompt.Text=="edited" && ui.Negative.Text=="alternate","Editor prompts");
-            Click(ui.HistoryButton);
+            await OpenHistory();
             ((DockPanel)ui.Filters.Children[1]).Children.OfType<TextBox>().Single().Text="test 4";
             await Task.Delay(450);Click((Button)ui.Tiles.Children[9]);Click(ui.Next);
             Assert(ui.Prompt.Text=="test 4" && ui.PositionText.Text.Contains("11 / 11"),"Filtered batches");
@@ -220,7 +580,7 @@ static class UiChecks
                 File.WriteAllBytes(file,Imaging.Encode((BitmapSource)ui.Picture.Source));
                 PrintStore.Save(file,gallery,new(saved.Recipe with{Seed=saved.Recipe.Seed+num},$"picture{num}.png",1,DateTime.Now,saved));
             }
-            Click(ui.HistoryButton);
+            await OpenHistory();
             await Capture(ui,"history061");
             void AutoClick(params string[] actions)
             {
@@ -269,7 +629,7 @@ static class UiChecks
                 Assert(i==0?!ui.Drawer.IsVisible:ui.PanelTitle.Text==expected[i],"Tour "+i);
             }
             Assert(ui.EngineId==null && ui.Waiting==0,"Tour started work");
-            Click(ui.HistoryButton);
+            await OpenHistory();
             var pair=PrintStore.Records(gallery).ToList();
             Click((Button)ui.Tiles.Children[pair.FindIndex(p=>p.DraftFile!=null)]);
             Click(ui.Cog);
@@ -313,7 +673,7 @@ static class UiChecks
         await Capture(ui,"refining");
         Click(ui.PanelActions.Children.OfType<Button>().First());
         Assert(ui.Models.SelectedIndex==2 && ui.Modes.SelectedIndex==0 && ui.Strength.Value==32 && ui.EngineId==null,"Prepare refinement");
-        Click(ui.HistoryButton); Click((Button)ui.Tiles.Children[0]);
+        await OpenHistory(); Click((Button)ui.Tiles.Children[0]);
         ui.Models.SelectedIndex = 1;
         Assert(ui.Steps.Text == "30", "Default steps");
         Click(ui.Reuse);
@@ -322,6 +682,8 @@ static class UiChecks
         Assert(ui.Modes.SelectedIndex == 2 && ui.Role.IsEnabled && ui.Extend.IsEnabled && ui.Pose.IsEnabled, "Guided reference");
         ui.Modes.SelectedIndex = 1;
         await Capture(ui, "attached");
+        var thumb=(BitmapSource)ui.Mini.Source;
+        Assert(thumb.PixelWidth<=128 && thumb.PixelHeight<=128 && thumb.PixelWidth*1152==thumb.PixelHeight*896,"Bounded thumbnail with exact aspect ratio");
         var src = (BitmapSource)ui.Picture.Source;
         var paint = new MaskWindow(ui, src, new StrokeCollection()) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -5000, Top = 0, ShowInTaskbar = false, ShowActivated = false };
         paint.Show();
@@ -339,6 +701,8 @@ static class UiChecks
         var inkKey = stored.Put(paint.Strokes);
         var job = new Job(new(Edition.Turbo,"{moon|stars}",Recipe.Avoid,896,1152,41,6,Mode.Inpaint),Source:sourceKey,Ink:inkKey);
         var prepared = stored.Prepare(job);
+        var background=await Task.Run(()=>stored.Prepare(job));
+        Assert(background.Image!.SequenceEqual(prepared.Image!) && background.Mask!.SequenceEqual(prepared.Mask!),"Off-thread mask and reference match UI rendering");
         Assert(prepared.Mask!=null && stored.Strokes(inkKey).Count==1 && sourceKey==stored.Put(Imaging.Encode(src)),"Mask persistence");
         Assert(Studio.Expand(job.Recipe.Prompt,41) is "moon" or "stars","Random prompt");
         var soft=Imaging.Coverage(paint.Strokes,src.PixelWidth,src.PixelHeight,new(12,4));
@@ -367,7 +731,7 @@ static class UiChecks
             Assert(decoded.PixelWidth==src.PixelWidth,"Shared file access");
         }
         paint.Close();
-        Click(ui.HistoryButton);
+        await OpenHistory();
         Click((Button)ui.Tiles.Children[0]);
         Assert(ui.Seed.Text == "48215" && ui.RefPanel.Visibility == Visibility.Collapsed && ui.Steps.Text == "6", "Example recall");
         var importedFile = Path.Combine(gallery, "blue-hour.png");
@@ -413,7 +777,7 @@ static class UiChecks
             var fixtureName="Batch-Fixture"+Path.DirectorySeparatorChar+"00.png";
             PrintStore.Save(fixtureSource,gallery,new(baseRecipe,fixtureName,1,DateTime.Now,new(baseRecipe)));
             if(ui.Shelf.IsVisible)Click(ui.HistoryButton);
-            Click(ui.HistoryButton); await Task.Delay(250);
+            await OpenHistory(); await Task.Delay(250);
             Click(ui.Tiles.Children.OfType<Button>().First(b=>Equals(b.ToolTip,"A test picture")));
             Click(ui.QueueButton); Enter("Build queue first"); Click(ui.DismissPanel);
             Assert(ui.PolishButton.IsEnabled,"Polish entry point");
@@ -455,6 +819,7 @@ static class UiChecks
                 PrintStore.Save(pickSource,gallery,candidate);
                 picks.Add(candidate);
             }
+            Assert(MainWindow.Repairs(gallery,picks[0],default).Count==1,"Different tickets cannot mix");
             ui.ShowPolishPanel(polish.Parent,picks);
             Assert(ui.PanelTitle.Text=="Polish","Polish picker panel");
             var cards=ui.Body.Children.OfType<WrapPanel>().First().Children.OfType<Button>().ToArray();
@@ -482,6 +847,23 @@ static class UiChecks
             Click(cards[2]);
             Assert(ui.Info.Text.Contains($"Seed {polish.Recipe.Seed+2}") && !ui.Drawer.IsVisible,"Pick candidate into workspace");
             Assert(PrintStore.Records(gallery).Count()>=5,"Original and candidates retained");
+            var importedJob=polish with {Parent=null,Ticket=Guid.NewGuid().ToString("N")};
+            for(int i=0;i<2;i++)
+            {
+                var pickSource=Path.Combine(gallery,"import-candidate.png");
+                File.Copy(Path.Combine(gallery,picks[i].File),pickSource);
+                PrintStore.Save(pickSource,gallery,picks[i] with {File=$"Batch-Imported\\{i}.png",Settings=i==0?importedJob:QueueJournal.Tail(importedJob,1)});
+            }
+            await OpenHistory();
+            var repairTile=ui.Tiles.Children.OfType<Button>().First(b=>Equals(b.ToolTip,polish.Recipe.Prompt));
+            repairTile.ContextMenu.Items.OfType<MenuItem>().Single(x=>Equals(x.Header,"Compare repairs")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            for(int i=0;i<500 && !ui.Body.Children.OfType<WrapPanel>().Any();i++)await Task.Delay(10);
+            cards=ui.Body.Children.OfType<WrapPanel>().First().Children.OfType<Button>().ToArray();
+            Assert(cards.Length==2 && ui.TitleLine.Text=="Original input","Resumed imported batch isolated by ticket");
+            Assert(await OpenFromMenu(1,"Compare with original"),"Imported source supports wipe");
+            await Capture(ui,"repairs");
+            Click(ui.PanelActions.Children.OfType<Button>().Single(b=>Equals(b.Content,"Keep original")));
+            Assert(ui.TitleLine.Text=="Original input" && !ui.Drawer.IsVisible,"Imported original kept");
             // 2K Polish uses the same simple flow; crop selection is automatic and invisible.
             var fixture2k=Path.Combine(gallery,"fixture-2k.png");
             File.WriteAllBytes(fixture2k,Imaging.Encode(Imaging.Draw(2560,1408,g=>g.DrawRectangle(Brushes.CornflowerBlue,null,new Rect(0,0,2560,1408)))));
@@ -489,7 +871,7 @@ static class UiChecks
             var name2k="Batch-Fixture2K"+Path.DirectorySeparatorChar+"00.png";
             PrintStore.Save(fixture2k,gallery,new(recipe2k,name2k,1,DateTime.Now,new(recipe2k)));
             if(ui.Shelf.IsVisible)Click(ui.HistoryButton);
-            Click(ui.HistoryButton); await Task.Delay(250);
+            await OpenHistory(); await Task.Delay(250);
             Click(ui.Tiles.Children.OfType<Button>().First(b=>Equals(b.ToolTip,"A 2K polish fixture")));
             if(ui.Drawer.IsVisible)Click(ui.DismissPanel);
             bool opened2k=false;
@@ -671,13 +1053,13 @@ static class UiChecks
             ui.Body.Children.OfType<TextBox>().Single().Text="looking_at_viewer";
             Assert(ui.Body.Children.OfType<StackPanel>().Single().Children.Count>0,"General search");
         }
-        Click(ui.HistoryButton);Click((Button)ui.Tiles.Children[0]);
+        await OpenHistory();Click((Button)ui.Tiles.Children[0]);
         Click(ui.QueueButton);Enter("Build queue first");
         Click(ui.DismissPanel); PictureCommand("Generate 4 subtle variations");
         Assert(ui.Waiting==1,"Variation job");
         Enter("Edit"); Assert(ui.Batch.SelectedIndex==3 && ui.Modes.SelectedIndex==0 && Math.Abs(ui.Strength.Value-28)<.01,"Variation settings");
         Enter("Cancel edit");Enter("Remove");
-        Click(ui.HistoryButton);Click((Button)ui.Tiles.Children[0]);
+        await OpenHistory();Click((Button)ui.Tiles.Children[0]);
         Click(ui.QueueButton);
         ui.GridJobs("4,6","0.8,1",false);
         Assert(ui.Waiting==4,"Grid");
@@ -686,7 +1068,7 @@ static class UiChecks
         ui.Steps.Text="7";Enter("Save job changes");Enter("Edit");Assert(ui.Steps.Text=="7","Edit");Enter("Cancel edit");
         Enter("Duplicate");Assert(ui.Waiting==5,"Duplicate");Enter("Remove");
         Enter("Clear queue"); Assert(ui.Waiting==0 && !ui.QueueNotice.IsVisible,"Clear waiting jobs");
-        Click(ui.HistoryButton);Click((Button)ui.Tiles.Children[0]);
+        await OpenHistory();Click((Button)ui.Tiles.Children[0]);
         Click(ui.CanvasButton);await Capture(ui,"canvas");
         Enter("Flip");Enter("Undo");Enter("Redo");
         Enter("Frame for avatar or wallpaper");
@@ -705,7 +1087,7 @@ static class UiChecks
         ink.CopyPixels(data06,4*ink.PixelWidth,0);
         Assert(data06.All(x=>x==0||x==255)&&data06.Contains((byte)0),"Screentone");
         Enter("Undo");Enter("Undo");
-        Click(ui.HistoryButton);Click((Button)ui.Tiles.Children[0]);
+        await OpenHistory();Click((Button)ui.Tiles.Children[0]);
         if (!generate)
         {
             ui.Prompt.Text="rose, moonli, sky";ui.Prompt.CaretIndex=12;
@@ -720,7 +1102,7 @@ static class UiChecks
             await Capture(ui,"prompts06");
             ui.Prompt.Text="temp";ui.Negative.Text="change";Enter("Use both");
             Assert(ui.Prompt.Text=="rose, moonlight, sky" && ui.Negative.Text=="blur","Pair restore");
-            Click(ui.HistoryButton);Click((Button)ui.Tiles.Children[0]);
+            await OpenHistory();Click((Button)ui.Tiles.Children[0]);
             Click(ui.WardrobeButton);
             ui.Body.Children.OfType<TextBox>().Single().Text="Alice";
             Enter("Use preview");
@@ -787,7 +1169,7 @@ static class UiChecks
                 finishes.Select(j=>j.Parent).SequenceEqual(new[]{"sketch7.png","sketch4.png"}),"Selected parents");
             Enter("Clear queue");
             Assert(journal.Load().Count==0 && PrintStore.Records(gallery).Count()==8,"Draft preservation");
-            Click(ui.HistoryButton);Click((Button)ui.Tiles.Children[0]);
+            await OpenHistory();Click((Button)ui.Tiles.Children[0]);
             Click(ui.QueueButton);Enter("Build queue first");Click(ui.Go);
             ui.Models.SelectedIndex=2;Click(ui.Go);
             ui.Models.SelectedIndex=0;Click(ui.Go);
@@ -802,7 +1184,7 @@ static class UiChecks
             Assert(ui.Waiting==1 && ui.EngineId==null && ui.Status.Text.Contains("Missing files"),"Blocked dependency");
             File.Move(snap+".missing",snap);
             Enter("Clear queue");
-            Click(ui.HistoryButton);
+            await OpenHistory();
             Click((Button)ui.Tiles.Children[0]);
             Assert(ui.OriginalButton.IsVisible,"Original button");
             void Send(int index)
@@ -820,7 +1202,7 @@ static class UiChecks
             Assert(ui.Body.Children.OfType<Expander>().Single().IsExpanded,"Finish settings open");
             ui.Body.Children.OfType<ComboBox>().Single().SelectedIndex=1;
             Assert(ui.Body.Children.OfType<WrapPanel>().Last().Children.Count==1,"Saved tile");
-            Click(ui.HistoryButton);Click((Button)ui.Tiles.Children[0]);
+            await OpenHistory();Click((Button)ui.Tiles.Children[0]);
             Console.WriteLine("PASS Library save and reference restore, Sketchbook sources, character reset and navigation");
             Send(0);
             studio.Load();Assert(studio.Book.SketchPins.Count==1,"Pinned");
@@ -857,6 +1239,8 @@ static class UiChecks
         ui.Seed.Text = "48217";
         Click(ui.Go);
         Assert(ui.Stop.IsVisible && ui.Form.IsEnabled,"Form must allow the next job");
+        try { ui.SetFolders(new()); throw new Exception("Allowed setup changes during startup"); }
+        catch(InvalidOperationException) { }
         Assert(!ui.Prev.IsEnabled && !ui.Next.IsEnabled,"Arrows follow latest while painting");
         ui.Prev.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         ui.Next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -875,12 +1259,14 @@ static class UiChecks
         Console.WriteLine($"{ui.Status.Text} {ui.Info.Text} ({ui.Clock.Text} total)");
         await Capture(ui, "finished");
         Assert(ui.EngineId!=null && ui.Info.Text.Contains("48218"),"Warm queue");
+        try { ui.SetFolders(new()); throw new Exception("Allowed setup changes with warm weights"); }
+        catch(InvalidOperationException) { }
         Click(ui.Prev);
         Assert(ui.Info.Text.Contains("48217"),"Arrows");
         Click(ui.Next);Assert(ui.Info.Text.Contains("48218"),"Arrows next");
         PictureCommand("Organize picture");Enter("☆ Favorite");Enter("Save");
         ui.Prompt.Text = "A different picture";
-        Click(ui.HistoryButton);
+        await OpenHistory();
         await Capture(ui, "history");
         Click((Button)ui.Tiles.Children[0]);
         Assert(ui.Prompt.Text == Recipe.Example && ui.Seed.Text == "48218", "Recall failed");

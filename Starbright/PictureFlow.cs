@@ -60,7 +60,7 @@ public partial class MainWindow
         if(string.IsNullOrWhiteSpace(recipe.Prompt))recipe=recipe with{Prompt="Illustration"};
         var pins=studio.Book.SketchPins;
         var prior=pins.GetValueOrDefault(key);
-        var job=new Job(recipe with {Mode=Mode.Remix,Guide=null},Source:key,Parent:p?.File.StartsWith('@')==true?p.Settings?.Parent:p?.File,Label:"Pinned");
+        var job=new Job(recipe.ForRemix(),Source:key,Parent:p?.File.StartsWith('@')==true?p.Settings?.Parent:p?.File,Label:"Pinned");
         pins[key]=new(job.Recipe,"@"+key,0,DateTime.Now,job);
         try{studio.Save();}
         catch{if(prior==null)pins.Remove(key);else pins[key]=prior;throw;}

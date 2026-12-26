@@ -3,6 +3,7 @@
 .work/
 release/
 Gallery/
+Starbright.paths.json*
 *.user
 
 .vs/

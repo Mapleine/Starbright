@@ -27,8 +27,8 @@ public partial class MainWindow
             var job=Capture();
             var recipe=job.Recipe with {Model=Edition.Turbo,Steps=6,Guidance=null,Alternate=false,Lora=1};
             string group=Guid.NewGuid().ToString("N");
-            Enqueue([job with {Recipe=recipe,Count=(count.SelectedIndex+1)*4,Sheet=group,Label="Sketchbook"}]);
-            Sketchbook(group);
+            if(Enqueue([job with {Recipe=recipe,Count=(count.SelectedIndex+1)*4,Sheet=group,Label="Sketchbook"}]))
+                Sketchbook(group);
         },true);
         Row(count,make,Act("Wardrobe",()=>Presets(true)));
 
@@ -77,7 +77,7 @@ public partial class MainWindow
         {
             if(!int.TryParse(steps.Text,out var n)||n is <1 or >80)throw new ArgumentException("Choose 1 to 80 steps.");
             var jobs=shown.Where(p=>selected.Contains(p.File)).Select(p=>{
-                var recipe=p.Recipe with { Model=model,Steps=n,Mode=Mode.Remix,Strength=change.Value/100,Lora=1,
+                var recipe=p.Recipe.ForRemix() with { Model=model,Steps=n,Strength=change.Value/100,Lora=1,
                     Guidance=null,Alternate=false,Guide=null,Prompt=string.IsNullOrWhiteSpace(words.Text)?p.Recipe.Prompt:words.Text.Trim() };
                 return new Job(recipe,Source:p.File.StartsWith('@')?AssetOf(p):studio.Snapshot(PixelsOf(p)),Parent:p.File.StartsWith('@')?p.Settings?.Parent:p.File,Label:"Sketchbook finish");
             }).ToList();
@@ -122,7 +122,7 @@ public partial class MainWindow
                 try{thumb.Source=studio.Read(AssetOf(p),160);}
                 catch(System.IO.IOException){thumb.ToolTip="Missing picture.";}
             }
-            else _=LoadThumb(thumb,p.File);
+            else _=LoadThumb(thumb,p.File,PanelThumbnails);
             var label=new TextBlock {HorizontalAlignment=HorizontalAlignment.Center,FontSize=12,Margin=new(0,5,0,1)};
             stack.Children.Add(thumb);
             stack.Children.Add(label);

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using System.Text.Json;
 
 namespace Starbright;
@@ -41,22 +42,54 @@ internal sealed class JobLedger(string gallery)
     {
         ArgumentNullException.ThrowIfNull(search);
         var key = search.Trim();
-        var entries = new List<RunEntry>();
+        FileStream stream;
         lock (Sync)
         {
-            if (!File.Exists(_path)) return entries;
-            foreach (var line in File.ReadLines(_path))
+            try { stream = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+            catch (FileNotFoundException) { yield break; }
+            catch (DirectoryNotFoundException) { yield break; }
+        }
+        using (stream)
+        {
+            foreach (var line in NewestFirst(stream))
             {
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 RunEntry? entry;
                 try { entry = JsonSerializer.Deserialize<RunEntry>(line, Options); }
                 catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException) { continue; }
-                if (entry is null || !IsValid(entry)) continue;
-                if (Matches(entry, key)) entries.Add(entry);
+                if (entry != null && IsValid(entry) && Matches(entry, key)) yield return entry;
             }
         }
-        entries.Reverse();
-        return entries;
+    }
+
+    // Stop as soon as the caller has its page. Split on LF before decoding, so a
+    // multibyte character or a long prompt spanning blocks stays intact.
+    static IEnumerable<string> NewestFirst(FileStream file)
+    {
+        var block = new byte[64 * 1024];
+        long end = file.Length;
+        while (end > 0)
+        {
+            int length = (int)Math.Min(end, block.Length);
+            long start = end - length;
+            file.Position = start;
+            file.ReadExactly(block, 0, length);
+            int boundary = length;
+            for (int i = length - 1; i >= 0; i--)
+            {
+                if (block[i] != '\n') continue;
+                if (i + 1 < boundary) yield return Encoding.UTF8.GetString(block, i + 1, boundary - i - 1);
+                boundary = i;
+            }
+            if (start == 0)
+            {
+                if (boundary > 0) yield return Encoding.UTF8.GetString(block, 0, boundary).TrimStart('\uFEFF');
+                yield break;
+            }
+            // Reread the incomplete first line with its prefix in the next block.
+            if (boundary == length) Array.Resize(ref block, checked(length * 2));
+            end = start + boundary;
+        }
     }
 
     private static bool IsValid(RunEntry entry)

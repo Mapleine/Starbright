@@ -13,35 +13,54 @@ record Update(string Stage, int Index = 0, int Step = 0);
 record Print(Recipe Recipe, string File, double Seconds, DateTime Created, Job? Settings = null,
     RenderMetrics? Metrics=null, string? DraftFile=null);
 
-sealed class Engine(string folder) : IAsyncDisposable
+sealed class Engine(string folder, Installation? installation = null) : IAsyncDisposable, IQueueEngine
 {
-    internal static readonly string Root =
-        Environment.GetEnvironmentVariable("STARBRIGHT_COMFY_ROOT") is string path && Path.IsPathFullyQualified(path)
-            ? path : Path.Combine(AppContext.BaseDirectory, "ComfyUI_windows_portable");
-    internal static readonly string LocalModels = Path.Combine(AppContext.BaseDirectory, "Models");
-    internal static string ModelRoot => Directory.Exists(LocalModels) ? LocalModels : Path.Combine(Root,"ComfyUI","models");
-    const string Gpu = "RTX 4070 SUPER";
+    internal Installation Paths { get; set; } = installation ?? Installation.Load(AppContext.BaseDirectory);
+    internal const string Gpu = "RTX 4070 SUPER";
+    internal const int ColdLimit = 512;
 
-    internal static async Task<(string Device, int Used)> DeviceInfo(CancellationToken cancel)
+    internal static Task<string> GpuSnapshot(CancellationToken cancel) =>
+        QueryGpu("--query-gpu=driver_version,name,uuid,memory.used,memory.total", cancel);
+
+    static async Task<string> QueryGpu(string arguments, CancellationToken cancel)
     {
-        using var smi = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"),
-            "--query-gpu=name,uuid,memory.used --format=csv,noheader,nounits")
+        cancel.ThrowIfCancellationRequested();
+        var exe = Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe");
+        if (!File.Exists(exe)) throw new InvalidOperationException("nvidia-smi is missing. Check the NVIDIA driver for your 4070 SUPER.");
+        using var smi = Process.Start(new ProcessStartInfo(exe, arguments + " --format=csv,noheader,nounits")
         { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
-        var output = await smi.StandardOutput.ReadToEndAsync(timeout.Token);
-        await smi.WaitForExitAsync(timeout.Token);
+        try
+        {
+            var output = await smi.StandardOutput.ReadToEndAsync(timeout.Token);
+            await smi.WaitForExitAsync(timeout.Token);
+            if (smi.ExitCode != 0) throw new InvalidOperationException("Cannot check GPU usage. Check your NVIDIA driver.");
+            return output;
+        }
+        catch (OperationCanceledException)
+        {
+            try { if (!smi.HasExited) smi.Kill(); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { Trace.WriteLine(ex); }
+            if (cancel.IsCancellationRequested) throw;
+            throw new TimeoutException("nvidia-smi did not respond within 12 seconds. Check your NVIDIA driver.");
+        }
+    }
+
+    internal static async Task<(string Device, int Used)> DeviceInfo(CancellationToken cancel)
+    {
+        var output = await QueryGpu("--query-gpu=name,uuid,memory.used", cancel);
         var fields = output.Split('\n').FirstOrDefault(l => l.Contains(Gpu))?.Split(',', StringSplitOptions.TrimEntries);
         if (fields?.Length != 3 || !fields[1].StartsWith("GPU-") || !int.TryParse(fields[2], out int used))
             throw new InvalidOperationException("Could not verify the RTX 4070 SUPER. Check your NVIDIA driver.");
         return (fields[1], used);
     }
 
-    static ProcessStartInfo Launch(string work, int port, string device, bool large)
+    ProcessStartInfo Launch(string work, int port, string device, bool large)
     {
-        var start = new ProcessStartInfo(Path.Combine(Root, @"python_embeded\python.exe"))
+        var start = new ProcessStartInfo(Path.Combine(Paths.Root, @"python_embeded\python.exe"))
         {
-            WorkingDirectory = Root,
+            WorkingDirectory = Paths.Root,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardError = true,
@@ -54,7 +73,7 @@ sealed class Engine(string folder) : IAsyncDisposable
             start.ArgumentList.Add(arg);
         var config = Path.Combine(work,"weights.yaml");
         File.WriteAllText(config,JsonSerializer.Serialize(new { starbright = new {
-            base_path=ModelRoot, is_default=true, diffusion_models="diffusion_models", loras="loras",
+            base_path=Paths.ModelRoot, is_default=true, diffusion_models="diffusion_models", loras="loras",
             text_encoders="text_encoders", vae="vae", background_removal="background_removal", upscale_models="upscale_models" } }));
         start.ArgumentList.Add("--extra-model-paths-config");
         start.ArgumentList.Add(config);
@@ -96,7 +115,7 @@ sealed class Engine(string folder) : IAsyncDisposable
     HttpClient? http;
     StreamWriter? log;
     string work = "";
-    bool large, disposed, ready;
+    bool large, disposed, ready, submitting;
     string? submitted;
     public int Interrupts { get; private set; }
     public int? Pid
@@ -114,9 +133,10 @@ sealed class Engine(string folder) : IAsyncDisposable
 
     async Task Start(bool big, Action<Update> progress, CancellationToken token)
     {
+        if (Paths.Problem is string message) throw new InvalidOperationException(message);
         progress(new("Checking graphics card"));
         var (device, used) = await DeviceInfo(token);
-        if (used > 512) throw new InvalidOperationException($"The 4070 SUPER is busy ({used:N0} MiB in use). Finish other GPU jobs before trying again.");
+        if (used > ColdLimit) throw new InvalidOperationException($"The 4070 SUPER is busy ({used:N0} MiB in use). Finish other GPU jobs before trying again.");
         lastUsage = used;
         baseline = await Processes(device, token);
         large = big;
@@ -146,6 +166,9 @@ sealed class Engine(string folder) : IAsyncDisposable
         server.BeginOutputReadLine();
         server.BeginErrorReadLine();
         await Ready(server, http, work, token);
+        // Startup can take minutes. A new external process may have arrived
+        // since the cold check. The worker's own initial allocation is expected.
+        EnsureExclusive(await Processes(device, token), baseline, server.Id);
         ready=true;
         Starts++;
     }
@@ -162,11 +185,13 @@ sealed class Engine(string folder) : IAsyncDisposable
         }
         finally
         {
-            ready=false; submitted=null;
+            ready=false; submitted=null; submitting=false;
             job?.Dispose(); job = null;
             server?.Dispose(); server = null;
             http?.Dispose(); http = null;
-            log?.Dispose(); log = null;
+            try { log?.Dispose(); }
+            catch (IOException ex) { Trace.WriteLine(ex); }
+            log = null;
             try { if (Directory.Exists(work)) Directory.Delete(work, true); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trace.WriteLine(e); }
             work = "";
@@ -185,22 +210,21 @@ sealed class Engine(string folder) : IAsyncDisposable
     int lastUsage;
     static async Task<HashSet<int>> Processes(string device, CancellationToken token)
     {
-        using var smi = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe"),
-            "--query-compute-apps=gpu_uuid,pid --format=csv,noheader,nounits")
-        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true })!;
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(12));
-        var output = await smi.StandardOutput.ReadToEndAsync(timeout.Token);
-        await smi.WaitForExitAsync(timeout.Token);
-        if (smi.ExitCode != 0) throw new InvalidOperationException("Cannot check GPU processes.");
+        var output = await QueryGpu("--query-compute-apps=gpu_uuid,pid", token);
         return output.Split('\n').Where(l => l.StartsWith(device + ",")).Select(l => int.Parse(l.Split(',')[1])).ToHashSet();
+    }
+
+    internal static void EnsureExclusive(HashSet<int> pids, HashSet<int> baseline, int worker)
+    {
+        if (pids.Any(id => id != worker && !baseline.Contains(id)))
+            throw new InvalidOperationException("Another process started on the 4070 SUPER. Finish that work before continuing.");
     }
 
     async Task CheckOtherJobs(CancellationToken token)
     {
         var (device, used) = await DeviceInfo(token);
-        var pids = await Processes(device, token);
-        if (used > lastUsage + 512 || pids.Any(id => id != server!.Id && !baseline.Contains(id)))
+        EnsureExclusive(await Processes(device, token), baseline, server!.Id);
+        if (used > lastUsage + 512)
             throw new InvalidOperationException("GPU usage changed. Finish other work on the 4070 SUPER before continuing.");
         lastUsage = used;
     }
@@ -209,7 +233,7 @@ sealed class Engine(string folder) : IAsyncDisposable
         Action<Update> progress, Action<Print> saved, CancellationToken token, bool immediate = false, Job? settings = null, byte[]? pose = null)
     {
         first.Validate();
-        ModelCatalog.Check(first);
+        ModelCatalog.Check(first, Paths);
         if ((settings?.PoseSource != null) != (pose != null) || pose != null && first.Mode != Mode.Reference)
             throw new ArgumentException("Check the paired pose image.");
         if (count is < 1 or > MaxBatch || first.Seed > long.MaxValue - (count - 1)) throw new ArgumentException($"Use 1–{MaxBatch} images and a smaller seed.");
@@ -265,8 +289,10 @@ sealed class Engine(string folder) : IAsyncDisposable
                 }
                 var print = new Print(recipe, Path.Combine(batch, $"{i+1:00}-{recipe.Seed}.png"), seconds, DateTime.Now, settings,metrics,draftFile);
                 PrintStore.Save(Path.Combine(work, "output", filename), folder, print);
-                lock (log!) log.WriteLine($"Cached nodes: {string.Join(",",Cached)}");
+                // A committed PNG must advance the journal even when diagnostics fail.
                 saved(print);
+                try { lock (log!) log.WriteLine($"Cached nodes: {string.Join(",",Cached)}"); }
+                catch (IOException ex) { Trace.WriteLine(ex); }
                 lastUsage = (await DeviceInfo(token)).Used;
                 setup.Restart();
             }
@@ -338,7 +364,9 @@ sealed class Engine(string folder) : IAsyncDisposable
     // The gate stays held until this private worker can safely accept new inputs.
     async Task CancelAndDrain()
     {
-        if (!ready || Pid==null) { await Stop(); return; }
+        // An interrupted POST without a confirmed ID may still have been accepted.
+        // A worker with unknown work must not see the next job's inputs.
+        if (submitting || !ready || Pid==null) { await Stop(); return; }
         try
         {
             using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(45));
@@ -390,11 +418,14 @@ sealed class Engine(string folder) : IAsyncDisposable
         await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{http.BaseAddress!.Port}/ws?clientId={id}"), token);
         // Finish the bounded submission even if Stop arrives, so we never lose the job ID.
         token.ThrowIfCancellationRequested();
+        submitting=true;
         using var response = await http.PostAsJsonAsync("prompt", new { client_id = id, prompt = graph });
         var data = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException("Model or workflow unavailable. " + Short(data));
         var promptId = JsonSerializer.Deserialize<JsonElement>(data).GetProperty("prompt_id").GetString()!;
+        if (string.IsNullOrWhiteSpace(promptId)) throw new InvalidDataException("The engine did not confirm the job.");
         submitted=promptId;
+        submitting=false;
         using var stream = CancellationTokenSource.CreateLinkedTokenSource(token);
         // Live completion wakes the poll early. Only history confirms an output.
         using var wake=new SemaphoreSlim(0,1);

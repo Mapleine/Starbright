@@ -1,12 +1,23 @@
-# Starbright 0.7.0  ✦  Moonleaf Atelier
+# Starbright 0.8.0  ✦  Moonleaf Atelier
 
 Starbright is a Windows desktop app for generating and editing illustrations locally with Anima-Gem. Queue variations, compare seeds and revisit saved settings in your gallery.
 
 ## Windows setup
 
 1. Extract [Starbright-Windows.zip](https://github.com/Mapleine/Starbright/releases/latest) into a writable folder. Install the x64 .NET 8 Desktop Runtime. This version checks specifically for an **NVIDIA RTX 4070 SUPER** with the NVIDIA driver and nvidia-smi.
-2. Supply your own trusted ComfyUI Windows portable installation. Place the ComfyUI_windows_portable folder beside Starbright.exe or set the STARBRIGHT_COMFY_ROOT environment variable to its absolute path before launching. The folder must contain python_embeded/python.exe and ComfyUI/main.py.
-3. Open **Starbright.exe** and check **Cog → Shared models** for file locations. For Turbo, put Anima-Gem-2.9B-v3.safetensors in diffusion_models, qwen_3_06b_base.safetensors in text_encoders, qwen_image_vae.safetensors in vae and Anima-Gem-2.9B-Turbo-LoRA.safetensors in loras under ComfyUI/models. Reference workflows use anima-role-ref-kv and its v3.1 adapter. The larger model needs comfyui-anima-3-8B and its separate weights.
+2. Open **Starbright.exe → Settings (gear) → Shared models**. Choose the trusted ComfyUI Windows portable folder that contains both `python_embeded\python.exe` and `ComfyUI\main.py`. Starbright runs code from that installation. You can still use **History**, the Library and local editing tools without a working engine.
+3. If your weights live elsewhere, choose the **models folder** that contains `diffusion_models`, `text_encoders`, `vae` and `loras`. Click **Recheck** after adding files. Hover over an entry to see the resolved path. Quick sketch needs these four files.
+
+| Subfolder | File |
+|---|---|
+| `diffusion_models` | `Anima-Gem-2.9B-v3.safetensors` |
+| `text_encoders` | `qwen_3_06b_base.safetensors` |
+| `vae` | `qwen_image_vae.safetensors` |
+| `loras` | `Anima-Gem-2.9B-Turbo-LoRA.safetensors` |
+
+The setup panel checks file presence. **Check installation** in the same panel runs a read-only preflight for the runtime, models, adapters, your selected workflow and the RTX 4070 SUPER's state, and offers **Copy report** with fixed status labels only — no paths, filenames or prompts. A real render also requires a compatible GPU, driver, runtime and working nodes. Character references need `anima-role-ref-kv` and its v3.1 adapter. High detail needs `comfyui-anima-3-8B` and its separate weights.
+
+Folder choices save immediately in `Starbright.paths.json` beside the executable and apply to both the studio and CLI. **Unload model** in Settings before changing folders. **Use automatic** resets one choice. **Reset folders** removes both overrides. In automatic mode the runtime comes from an absolute `STARBRIGHT_COMFY_ROOT` or `ComfyUI_windows_portable` beside the app. Models come from `Models` beside the app when present. Missing weights fall back individually to `ComfyUI\models` inside the runtime. When moving to a different machine choose trusted folders there. Leave the paths file out of shared copies.
 
 Keep the companion DLL and runtime files together. The app uses the installed .NET 8 Desktop Runtime, NVIDIA driver and shared ComfyUI installation. Your existing Gallery stays beside the executable.
 
@@ -20,7 +31,7 @@ When upgrading, close the app and back up the entire Gallery directory first. Ke
 
 For one picture, change a few words under **Prompt** and click **Generate artwork**. Try **Quick sketch** first. **Refine** below the preview prepares a more detailed copy. **Wardrobe** beside Reference image lets you try the same character in a new outfit.
 
-## Moving between pictures in 0.7.0
+## Moving between pictures in 0.8.0
 
 - **Quick save**, **Ctrl+S** and right-click → **Save to Library** keep the picture with both prompts in **Library → Saves**. **Restore** recalls the painting's exact seed and settings when available. **With my edits** recalls your edited form. Older quick saves only contain the information originally stored. Keep the Gallery/Studio folder with your pictures.
 - **History** keeps loading older pictures as you scroll. Open a tile, then wheel over the picture or use the arrows to recall earlier or later matches across batches. This replaces the prompt and settings. Quick save any edits first.
@@ -32,6 +43,13 @@ For one picture, change a few words under **Prompt** and click **Generate artwor
 - The activity strip shows the current model and stage even if you edit the next prompt. The queue blocks new generation during startup and model changes. **Cancel load** stops the switch and holds the unfinished job for review. **Clear queue** removes waiting work immediately, leaving the active batch and saved pictures alone.
 - Open **Wardrobe** and scroll to a character. **Delete wardrobe only** removes its saved outfit and identity edits. **Delete character** removes the profile and its wardrobe. Both require confirmation. Shared input snapshots remain for earlier pictures.
 - To turn off hover motion, workspace sparkles and activity lights, tick **Settings → Simple visuals** and save. Starbright also honors the Windows animation preference.
+
+## New in 0.8
+
+- **Check installation** — In **Settings → Shared models**, the new button runs a read-only preflight: runtime files, base models, required adapters, optional tools, the selected workflow and the RTX 4070 SUPER's state (ready, busy, unknown, unsupported or timed out). **Retry** and **Copy report** sit below the results. The copied report uses only fixed labels and status codes, the app and driver versions and a coarse memory band — no paths, filenames, device identifiers, prompts or exception text. Nothing is started, installed or changed. Missing optional tools (background removal, 4× enlargement) never block basic generation, and node checks stay "Not checked" in this read-only release.
+- **Folder selection** — Pick the trusted ComfyUI Windows portable folder and, if needed, a separate models folder in **Settings → Shared models**. Choices save immediately in `Starbright.paths.json` beside the executable and apply to both the studio and the CLI. Unload the model before changing folders; **Use automatic** resets one choice and **Reset folders** removes both overrides.
+- **Canvas undo without a limit** — Canvas keeps full undo and redo with lossless, disk-backed frames. On a 2560 × 1408 edit, private memory measured about +53 MiB after resizing and +49 MiB after undoing everything, against +246 and +247 MiB before. Temporary files grow with history and are cleaned up when the editor closes.
+- **History and the queue** — History recycles picture tiles as you scroll and now pages backward smoothly, including a partial last page. Reopening a Polish comparison from History by its job ticket works after a restart without starting the GPU. The queue core was refactored behind the same journal format, and saving the queue now retries a brief Windows file lock instead of reporting "Change not applied".
 
 ## New in 0.7
 
@@ -65,7 +83,11 @@ For one picture, change a few words under **Prompt** and click **Generate artwor
 
 The desktop queue saves up to 128 waiting jobs plus the active batch in Gallery/Studio/queue.json. After a restart, review the paused queue and choose **Resume**. Each finished PNG advances the checkpoint. Work resumes at the first unfinished seed. Interrupted images start over from their recipe. Keep Gallery/Studio with the images and avoid running older versions on a live queue. If a snapshot is unreadable, look for a preserved queue.corrupt file there. CLI jobs are separate.
 
+If a queue change cannot be saved, the waiting list stays intact. Check available space and write access to `Gallery/Studio/queue.json`, then repeat the change. If another program locked the queue at startup, close it and choose **Queue → Retry loading queue**. Recovered work stays paused.
+
 ## Returning to a project
+
+- Right-click a Polish candidate in History or on the canvas and select **Compare repairs**. This finds repairs from that job, even across a pause and restart. Right-click a candidate to compare with the saved input. For an imported original keep the Gallery/Studio snapshots.
 
 - **Queue → Session log** finds runs by prompt, seed, model or outcome. Choose **View last picture** to see the last image from that run. **Restore** loads the original batch into the form, including its starting number. Check Pictures before generating. For unfinished work, use **Resume** in Queue.
 - On a saved picture, **Settings → Related pictures** shows the original and its connected drafts, variations and finishes. Click an entry to see it on the canvas. This uses the links in the PNGs, so keep the Gallery folder structure intact.
@@ -103,7 +125,7 @@ Drop or browse for a PNG, JPEG, TIFF or BMP, or reuse your preview. An imported 
 
 **Settings** (the cog) defaults to keeping the engine available while the app is open. Loading starts with the first generation. Set a 1–1,440 minute idle timeout or release after every job or the entire queue, then Save settings. **Unload model** closes the idle private server. With the default setting, stopping a render keeps the worker and reusable model and adapter nodes available. Edits to the prompt recompute the relevant text conditioning. A new generation waits for the interrupted job to leave the backend queue. Switching model families, a failed engine or an unconfirmed interrupt can still require a restart. Canvas GPU tools can reuse the engine. GPU memory may shift between encoders, diffusion and decoding as needed, especially with 3.8B.
 
-Starbright uses a private loopback port and the embedded Python in your configured ComfyUI portable folder. It checks the 4070 SUPER by UUID, refuses a cold start above 512 MiB, and checks for new compute processes and unexpected memory increases before warm images. These checks cannot reserve the GPU. Unload the model before launching another GPU app. Cog → Shared models lists the installed weights. A Models folder beside the executable takes priority over ComfyUI/models. The app zip omits model weights, gallery and optional General.tsv.
+Starbright uses a private loopback port and the embedded Python in your configured ComfyUI portable folder. It checks the 4070 SUPER by UUID, refuses a cold start above 512 MiB, and checks for new compute processes and unexpected memory increases before warm images. These checks cannot reserve the GPU. Unload the model before launching another GPU app. Settings → Shared models lists installed weights and the active folders. The app zip omits model weights, gallery and optional General.tsv.
 
 New jobs save to Gallery/Batch-… with an embedded recipe in each PNG. Keep older PNGs with their existing JSON. External editors can strip embedded data. Keep **Gallery/Studio** too. It contains the library, settings, collection marks and deduplicated reference and mask snapshots for presets, jobs and recall. Imported references remain there even if a job is removed. Older edits without saved inputs need reattachment. PNGs and JSON can expose prompts and workflow details. The latest engine log is **last-run.log**.
 
@@ -150,6 +172,6 @@ Names are case sensitive. Model accepts Turbo, Standard or Large. Mode accepts T
 
 ## Build and license
 
-Run `./Build.ps1` in PowerShell on Windows with an SDK targeting net8.0-windows. The script builds Checks and packages the app in release/. Run `./Checks/bin/Release/net8.0-windows/Checks.exe ui` for UI checks. Run Checks.exe ui signature07 for the Guide check. Some other checks start GPU jobs or need development fixtures that are not distributed.
+Run `./Build.ps1` in PowerShell on Windows with an SDK targeting net8.0-windows. The script builds Checks and packages the app in release/. Run `./Verify.ps1` after building for offline regression checks. Add `-Scale` to create a temporary 1,200-image Gallery and 6,000-entry log under `.work` and measure the History and prompt paths. Other direct Checks modes can start GPU jobs or need development fixtures. The engine log is in `Gallery/last-run.log`.
 
 The app and bundled artwork are provided under the [MIT License](LICENSE). ComfyUI, custom nodes, models, adapters, drivers and the desktop runtime are supplied separately. Review their respective licenses before use or redistribution.

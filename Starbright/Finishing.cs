@@ -9,7 +9,7 @@ public partial class MainWindow
 {
     void FrameCopy(BitmapSource source,Action<BitmapSource> push,Action back)
     {
-        OpenPanel("Frame a copy");
+        OpenPanel("Frame a copy",keepCanvas:true);
         var picture=new Image {Height=264,Stretch=Stretch.Uniform,Cursor=System.Windows.Input.Cursors.SizeAll,HorizontalAlignment=HorizontalAlignment.Center};
         var format=new ComboBox{ItemsSource=new[]{"Avatar   ·   Square","Desktop   ·   16 × 9","Phone   ·   9 × 16"},SelectedIndex=0};
         var caption=Note("");
@@ -73,7 +73,7 @@ public partial class MainWindow
     void InkCopy(BitmapSource source,Action<BitmapSource> push,Action back)
     {
         if((long)source.PixelWidth*source.PixelHeight>25000000)throw new ArgumentException("Resize to 25 megapixels or less first.");
-        OpenPanel("Monochrome");
+        OpenPanel("Monochrome",keepCanvas:true);
         var picture=new Image {Height=310,Stretch=Stretch.Uniform};
         var style=new ComboBox {ItemsSource=new[]{"Smooth grayscale","Fine screentone","Bold screentone"},SelectedIndex=0};
         Add(picture,style);

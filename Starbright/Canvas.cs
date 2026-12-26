@@ -24,27 +24,35 @@ public partial class MainWindow
     }
 
     bool canvasBusy;
+    CanvasHistory? canvasHistory;
+    void EndCanvas()
+    {
+        canvasHistory?.Dispose();
+        canvasHistory=null;
+    }
     void CanvasEditor(BitmapSource originalImage,string? parent)
     {
-        var versions=new List<BitmapSource>{originalImage};
-        int index=0;
+        EndCanvas();
+        var versions=canvasHistory=new CanvasHistory(originalImage);
         string? result=null;
         void Push(BitmapSource next)
         {
-            if(!next.IsFrozen)next.Freeze();
-            versions.RemoveRange(index+1,versions.Count-index-1);
-            versions.Add(next);
-            index++;
+            try { versions.Push(next); }
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+            {
+                Status.Text=result="Couldn’t store undo data. Edit skipped. Check temporary disk space and permissions.";
+            }
             DrawCanvas();
         }
         void DrawCanvas()
         {
-            OpenPanel("Canvas");
-            var src=versions[index];
+            OpenPanel("Canvas",keepCanvas:true);
+            int index=versions.Index;
+            var src=versions.Current;
             int w=src.PixelWidth,h=src.PixelHeight;
             Add(new Image {Source=src,Height=208,Stretch=Stretch.Uniform},Note($"{w} × {h}    ·    Edit {index}"));
-            Row(Act("Undo",()=>{if(index>0){index--;DrawCanvas();}}),
-                Act("Redo",()=>{if(index+1<versions.Count){index++;DrawCanvas();}}),
+            Row(Act("Undo",()=>{if(versions.Move(-1))DrawCanvas();}),
+                Act("Redo",()=>{if(versions.Move(1))DrawCanvas();}),
                 Act("Inspect",()=>Viewer(src,"Edited",originalImage,"Original")),
                 Act("Flip",()=>Push(new TransformedBitmap(src,new ScaleTransform(-1,1)))));
             Row(Act("Frame for avatar or wallpaper",()=>FrameCopy(src,Push,DrawCanvas),true),
@@ -86,11 +94,11 @@ public partial class MainWindow
             var use=Act("Use as reference",()=>{Attach(src,parent);HideDrawer(this,new());});
             Footer(message,export,use);
             Add(Heading("GPU tools"), Note("Start with an opaque picture. Enlarge first, then remove the background to keep transparency."));
-            if(running!=null || pending.Count!=0 || releasing)
+            if(running!=null || core.WaitingCount!=0 || releasing)
             { Add(Note("Finish the queue and reopen the canvas to use GPU tools."));return; }
             async void Process(bool upscale)
             {
-                if(running!=null || pending.Count!=0 || releasing) return;
+                if(running!=null || core.WaitingCount!=0 || releasing) return;
                 string action=upscale?"Enlarging 4×":"Removing background";
                 void Progress(string stage)=>Status.Text=feedback.Text=action+"  ·  "+stage;
                 Progress("Preparing image…  ·  Esc to stop");
@@ -137,17 +145,17 @@ public partial class MainWindow
                     running=null;
                     Go.IsEnabled=Body.IsEnabled=LibraryButton.IsEnabled=QueueButton.IsEnabled=Cog.IsEnabled=HistoryButton.IsEnabled=true;
                     QueueState();
-                    if(!closing && next!=null) Push(next);
-                    if(releaseAtBoundary){ releaseAtBoundary=false;ReleaseVram(); }
+                    if(!closing && next!=null && canvasHistory==versions) Guard(()=>Push(next));
+                    if(core.TakeReleaseAtBoundary()) ReleaseVram();
                     else ArmIdle();
                 }
             }
             bool fits=w<=2048 && h<=2048 && (long)w*h<=1562500;
             var enlarge=Act("Enlarge 4×",()=>Process(true));
             var cutout=Act("Remove background",()=>Process(false));
-            bool installed=File.Exists(ModelCatalog.Resolve("upscale_models/"+Engine.Upscaler));
+            bool installed=File.Exists(engine.Paths.Resolve("upscale_models/"+Engine.Upscaler));
             enlarge.IsEnabled=installed && fits;
-            cutout.IsEnabled=File.Exists(ModelCatalog.Resolve("background_removal/birefnet.safetensors"));
+            cutout.IsEnabled=File.Exists(engine.Paths.Resolve("background_removal/birefnet.safetensors"));
             void Tool(Button button,string description)
             {
                 var row=new DockPanel();

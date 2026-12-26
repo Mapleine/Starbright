@@ -28,19 +28,37 @@ static class PrintStore
         "sbRt"u8.CopyTo(chunk.AsSpan(4));
         payload.CopyTo(chunk,8);
         BinaryPrimitives.WriteUInt32BigEndian(chunk.AsSpan(chunk.Length-4),Crc(chunk.AsSpan(4,payload.Length+4)));
-        using(var input = File.OpenRead(source))
-        using(var output = new FileStream(target+".tmp",FileMode.CreateNew))
+        string temp=target+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
         {
-            Span<byte> header = stackalloc byte[33];
-            input.ReadExactly(header);
-            if(!header[12..16].SequenceEqual("IHDR"u8)) throw new InvalidDataException("Expected PNG.");
-            output.Write(header);
-            output.Write(chunk);
-            input.CopyTo(output);
+            using(var input = File.OpenRead(source))
+            using(var output = new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            {
+                Span<byte> header = stackalloc byte[33];
+                input.ReadExactly(header);
+                if(!header[12..16].SequenceEqual("IHDR"u8)) throw new InvalidDataException("Expected PNG.");
+                output.Write(header);
+                output.Write(chunk);
+                input.CopyTo(output);
+                output.Flush(flushToDisk:true);
+            }
+            File.Move(temp,target); // Never overwrite a picture already in the Gallery.
         }
-        File.Move(target+".tmp",target);
-        File.Delete(source);
+        catch
+        {
+            Clean(temp);
+            throw;
+        }
+        // A scanner holding a temporary engine output must not replay this seed.
+        Clean(source);
     }
+
+    static void Clean(string path)
+    {
+        try { File.Delete(path); }
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException) { System.Diagnostics.Trace.WriteLine(e); }
+    }
+
     public static Print Read(string path)
     {
         using var file = Imaging.OpenShared(Path.ChangeExtension(path,"png"));
@@ -58,11 +76,34 @@ static class PrintStore
             p=JsonSerializer.Deserialize<Print>(data.AsSpan(4,length));
         }
         else p=JsonSerializer.Deserialize<Print>(File.ReadAllText(Path.ChangeExtension(path,"json")));
-        if(p?.Recipe==null) throw new InvalidDataException();
+        if(p?.Recipe==null || string.IsNullOrEmpty(p.File) ||
+            p.Settings is { } job && (job.Recipe==null || job.Count is <1 or >Engine.MaxBatch))
+            throw new InvalidDataException("Invalid picture settings.");
         p.Recipe.Validate();
         return p;
     }
-    public static IEnumerable<Print> Records(string gallery)
+    // Parent and draft names come from image metadata. Restrict direct lookups
+    // to the same Gallery layout as Records, including legacy top-level files.
+    internal static Print? Find(string gallery, string? name)
+    {
+        if (string.IsNullOrEmpty(name) || Path.IsPathRooted(name) || name.Contains(':') ||
+            !name.EndsWith(".png",StringComparison.OrdinalIgnoreCase)) return null;
+        try
+        {
+            string? dir=Path.GetDirectoryName(name);
+            string path=Path.Combine(gallery,name);
+            if (Path.GetRelativePath(gallery,path)!=name ||
+                !string.IsNullOrEmpty(dir) && (!dir.StartsWith("Batch-",StringComparison.OrdinalIgnoreCase) ||
+                Path.GetFileName(dir)!=dir || File.GetAttributes(Path.Combine(gallery,dir)).HasFlag(FileAttributes.ReparsePoint)) ||
+                File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) return null;
+            var print=Read(path);
+            return print.File==name ? print : null;
+        }
+        catch(Exception e) when(e is IOException or InvalidDataException or JsonException or ArgumentException or UnauthorizedAccessException)
+        { return null; }
+    }
+
+    public static IEnumerable<Print> Records(string gallery, CancellationToken token = default)
     {
         if(!Directory.Exists(gallery)) yield break;
         var options=new EnumerationOptions {AttributesToSkip=FileAttributes.ReparsePoint};
@@ -70,6 +111,7 @@ static class PrintStore
         foreach(var dir in batches.Append(gallery))
         foreach(var file in Directory.EnumerateFiles(dir,"*.png",options).OrderDescending())
         {
+            token.ThrowIfCancellationRequested();
             Print print;
             try { print=Read(file); }
             catch(Exception e) when(e is IOException or InvalidDataException or JsonException or ArgumentException or UnauthorizedAccessException){continue;}

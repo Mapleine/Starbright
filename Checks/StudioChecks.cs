@@ -162,6 +162,9 @@ static class StudioChecks
             PolishCrop.Select(2560,1408,RectMask(2560,1408,100,100,2200,1300))==null &&
             PolishCrop.Select(1792,2688,RectMask(1792,2688,200,300,1500,2200))==null,
             "Polish crop keeps full canvas within budget and for large masks");
+        ReliabilityChecks.Run(Path.Combine(path,"reliability"));
+        CanvasChecks.Run(path);
+        QueueChecks.Run(Path.Combine(path,"queue"));
         if(!gpu)return;
         var bench=Path.GetFullPath("docs/Benchmarks");
         var target=Path.Combine(path,"candidate");
